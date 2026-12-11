@@ -207,7 +207,7 @@ first, then oldest. Scoped to the caller's organization.
 | --- | --- | --- | --- |
 | GET | `/escalation-policies` | — | Every policy with its ordered `steps` (`position`, `delayMinutes`, `targets[{ targetType, targetId, name }]`) and the `services` using it |
 | GET | `/escalation-policies/:id` | — | One policy |
-| POST | `/escalation-policies` | `{ name, description?, ackTimeoutMinutes?, steps: [{ delayMinutes, targets: [{ targetType: "user" \| "team", targetId }] }] }` | Admin. 1–10 steps, delays strictly increasing (0–1440), 1–10 targets per step, no duplicates; targets must be in your organization. `409` on a duplicate name |
+| POST | `/escalation-policies` | `{ name, description?, ackTimeoutMinutes?, steps: [{ delayMinutes, targets: [{ targetType: "user" \| "team" \| "on_call_schedule", targetId }] }] }` | Admin. 1–10 steps, delays strictly increasing (0–1440), 1–10 targets per step, no duplicates; targets must be in your organization. `409` on a duplicate name |
 | PUT | `/escalation-policies/:id` | same as POST | Admin. Replaces name, description and **all** steps in one transaction |
 | DELETE | `/escalation-policies/:id` | — | Admin. `409` while a service still uses the policy |
 
@@ -227,6 +227,25 @@ acknowledged within it gets its next step paged immediately. Incidents expose th
   ]
 }
 ```
+
+An `on_call_schedule` target pages whoever is on call for that schedule **when the step runs**
+(automatic escalation, acknowledgement timeout or the Escalate button), not when the incident opened.
+
+## On-call schedules
+
+| Method | Path | Body | Notes |
+| --- | --- | --- | --- |
+| GET | `/on-call/schedules` | — | Schedules with rotations, overrides, the policies paging them, `current` and `upcoming` shifts |
+| GET | `/on-call/schedules/:id` | — | One schedule |
+| GET | `/on-call/schedules/:id/on-call?at=` | — | Who is on call at an ISO timestamp (default now): `user`, `source` (`rotation` / `override` / `gap`), `start`, `end` |
+| GET | `/on-call/schedules/:id/timeline?from=&to=` | — | Final shifts, overrides applied, window ≤ 62 days |
+| POST | `/on-call/schedules` | `{ name, description?, teamId, timeZone, rotations: [{ name?, startDate, endDate?, handoverTime?, lengthUnit?: "day" \| "week", lengthCount?, participants }] }` | Admin. `409` on a duplicate name |
+| PUT | `/on-call/schedules/:id` | same as POST | Admin. Replaces settings and all rotations |
+| DELETE | `/on-call/schedules/:id` | — | Admin. `409` while a policy pages it |
+| POST | `/on-call/schedules/:id/overrides` | `{ userId, startsAt, endsAt, reason?: "holiday" \| "sickness" \| "vacation" \| "other", note? }` | Admin. Up to 90 days; the newest of overlapping overrides wins |
+| DELETE | `/on-call/schedules/:id/overrides/:overrideId` | — | Admin |
+
+Rules, time zones and daylight saving: [on-call.md](on-call.md).
 
 ## Monitoring integrations
 

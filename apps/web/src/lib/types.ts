@@ -213,9 +213,58 @@ export type EscalationPolicy = {
   steps: {
     position: number;
     delayMinutes: number;
-    targets: { targetType: "user" | "team"; targetId: number; name: string }[];
+    targets: { targetType: "user" | "team" | "on_call_schedule"; targetId: number; name: string }[];
   }[];
   services: { id: number; name: string }[];
+  updated_at: string;
+};
+
+// GET /on-call/schedules — a schedule with who is on call now and next.
+export type OnCallSegment = {
+  start: string;
+  end: string;
+  user: { id: number; name: string } | null; // null = nobody on call
+  source: "rotation" | "override" | "gap";
+  rotationId: number | null;
+  overrideId: number | null;
+};
+
+export type OnCallRotation = {
+  id: number;
+  position: number;
+  name: string;
+  startDate: string;
+  endDate: string | null;
+  handoverTime: string;
+  lengthUnit: "day" | "week";
+  lengthCount: number;
+  participants: { id: number; name: string }[];
+};
+
+export type OnCallOverride = {
+  id: number;
+  userId: number;
+  userName: string;
+  startsAt: string;
+  endsAt: string;
+  reason: "holiday" | "sickness" | "vacation" | "other";
+  note: string;
+  createdBy: string | null;
+  createdAt: string;
+};
+
+export type OnCallSchedule = {
+  id: number;
+  name: string;
+  description: string;
+  teamId: number;
+  teamName: string;
+  timeZone: string;
+  rotations: OnCallRotation[];
+  overrides: OnCallOverride[];
+  policies: { id: number; name: string }[];
+  current: OnCallSegment | null;
+  upcoming: OnCallSegment[];
   updated_at: string;
 };
 

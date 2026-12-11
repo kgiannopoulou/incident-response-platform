@@ -17,6 +17,7 @@ import { incidentsRouter } from "./routes/incidents";
 import { integrationReceiverRouter, integrationsAdminRouter } from "./routes/integrations";
 import { investigationsRouter } from "./routes/investigations";
 import { metricsRouter } from "./routes/metrics";
+import { onCallRouter } from "./routes/on-call";
 import { orgRouter } from "./routes/org";
 import { postmortemListRouter, postmortemRouter } from "./routes/postmortems";
 import { servicesRouter } from "./routes/services";
@@ -97,6 +98,7 @@ export function createApp(given: Deps) {
   v1.use("/demo", demoRouter(deps));
   v1.use("/services", servicesRouter(deps));
   v1.use("/escalation-policies", escalationPoliciesRouter(deps));
+  v1.use("/on-call", onCallRouter(deps));
   v1.use("/admin/integrations", requireAdmin, integrationsAdminRouter(deps));
   v1.use("/admin", requireAdmin, adminRouter(deps));
   v1.use("/webhooks", webhooksRouter(deps));

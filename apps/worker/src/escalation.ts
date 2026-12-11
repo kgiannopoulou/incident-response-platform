@@ -1,4 +1,4 @@
-import { pageNextEscalationStep, queueWebhookEvent, withTransaction } from "@irp/database";
+import { describePagedRecipients, pageNextEscalationStep, pagedMetadata, queueWebhookEvent, withTransaction } from "@irp/database";
 import { deliverJobOptions, escalateJobOptions, shouldEscalate, webhookJobOptions, type IncidentStatus } from "@irp/shared";
 import { publish, type WorkerContext } from "./context";
 
@@ -47,14 +47,14 @@ export async function escalateIncident(ctx: WorkerContext, incidentId: number) {
     }
 
     const isFirst = incident.escalation_level === 0;
-    const names = paged.recipients.map((t) => t.name).join(", ") || "nobody (empty step)";
+    const names = describePagedRecipients(paged);
     await db.query(`INSERT INTO timeline_events (incident_id, event_type, message, metadata) VALUES ($1, $2, $3, $4)`, [
       incidentId,
       isFirst ? "NOTIFICATION_SENT" : "INCIDENT_ESCALATED",
       isFirst
         ? `Paged ${names} (escalation level ${paged.level})`
         : `Not acknowledged — escalated to level ${paged.level}: paged ${names}`,
-      JSON.stringify({ level: paged.level, userIds: paged.recipients.map((t) => t.id) }),
+      JSON.stringify(pagedMetadata(paged)),
     ]);
     await db.query(
       `INSERT INTO audit_log (organization_id, action, entity_type, entity_id, details)

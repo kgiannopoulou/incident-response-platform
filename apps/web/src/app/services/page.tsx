@@ -142,7 +142,7 @@ export default function ServicesPage() {
                   <ol className="mt-1 space-y-0.5 text-zinc-400">
                     {p.steps.map((step) => (
                       <li key={step.position}>
-                        L{step.position}: {step.targets.map((t) => (t.targetType === "team" ? `Team ${t.name}` : t.name)).join(", ")}
+                        L{step.position}: {step.targets.map((t) => (t.targetType === "team" ? `Team ${t.name}` : t.targetType === "on_call_schedule" ? `On call: ${t.name}` : t.name)).join(", ")}
                         <span className="text-zinc-500"> — {describeEscalationDelay(step.delayMinutes).toLowerCase()}</span>
                       </li>
                     ))}

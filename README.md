@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/kgiannopoulou/incident-response-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/kgiannopoulou/incident-response-platform/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/kgiannopoulou/incident-response-platform/actions/workflows/codeql.yml/badge.svg)](https://github.com/kgiannopoulou/incident-response-platform/actions/workflows/codeql.yml)
-![Tests](https://img.shields.io/badge/tests-412%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-464%20passing-brightgreen)
 [![Coverage](https://img.shields.io/badge/coverage-93%25%20lines-brightgreen)](docs/testing.md)
 [![Ingestion](https://img.shields.io/badge/ingestion-~340%20alerts%2Fs%20per%20API%20process-blue)](docs/benchmarks.md)
 [![OpenAPI](https://img.shields.io/badge/OpenAPI-3.1-6BA539)](docs/openapi.json)
@@ -73,7 +73,7 @@ BullMQ, Next.js 16 / React 19, Tailwind 4, zod, Anthropic SDK, Vitest, Docker Co
 ## Contents
 
 [Architecture](#architecture) · [Features](#features) · [Incident lifecycle](#incident-lifecycle) ·
-[Alert ingestion](#alert-ingestion) · [Monitoring integrations](#monitoring-integrations) · [Deduplication](#deduplication-strategy) ·
+[Alert ingestion](#alert-ingestion) · [Monitoring integrations](#monitoring-integrations) · [On-call](#on-call-scheduling) · [Deduplication](#deduplication-strategy) ·
 [Background jobs](#background-jobs) · [Real-time](#real-time-architecture) · [AI](#ai-used-carefully) ·
 [Database](#database-design) · [Security](#security) · [Failure handling](#failure-handling) ·
 [Performance](#performance-under-load) · [Running locally](#running-locally) · [API](#api-documentation) · [Testing](#testing) ·
@@ -85,6 +85,7 @@ BullMQ, Next.js 16 / React 19, Tailwind 4, zod, Anthropic SDK, Vitest, Docker Co
 | --- | --- |
 | **Alert ingestion** | `POST /api/v1/alerts` with per-service API keys (hashed), four severities, deduplication keys, metadata, PagerDuty-style `resolve`, `Idempotency-Key`, per-key rate limits |
 | **Monitoring integrations** | Prometheus Alertmanager, Grafana, Sentry and GitHub Actions webhooks — bearer / HMAC-verified, normalized into the common alert format and fed to the *same* ingestion pipeline; Integrations page with setup snippets, signed test, delivery log |
+| **On-call scheduling** | Team schedules with rotations (N days/weeks, local handover time, time zone, layers) and overrides for holidays or sickness; escalation steps target "whoever is on call", resolved when the page goes out; dashboard with a calendar |
 | **Correlation** | Repeats join the open incident (`Alerts: 4`); a worse repeat raises severity; matching rules per service (open / record only / suppress); maintenance windows |
 | **Incident lifecycle** | `triggered → acknowledged → investigating → mitigated → resolved`, validated in the API *and* a Postgres trigger, row-locked against double clicks |
 | **Responders** | Exactly one Incident Commander (database-enforced), responders, read-only observers, hand-over |
@@ -228,6 +229,34 @@ redelivered failure replayed onto INC-64 instead of being recorded twice.*
 sample from [scripts/integration-samples/](scripts/integration-samples). Full reference:
 [docs/integrations.md](docs/integrations.md).
 
+## On-call scheduling
+
+An escalation step can page **whoever is on call** for a team's schedule instead of a fixed person.
+The worker works out who that is when the step runs, not when the incident opened. A page that goes
+out after a handover, or after someone called in sick, reaches whoever is on call at that moment.
+
+```
+Escalation step  ──►  On call: Platform primary  ──►  overrides  ──►  rotation layers  ──►  person (or a recorded gap)
+                       (resolved at execution time)    newest wins     last running layer wins
+```
+
+- **Schedules** belong to a team and have a time zone. **Rotations** list members in hand-over
+  order, a start date, a shift length (daily, weekly, every N days/weeks), a local handover time and
+  an optional end date. **Overrides** put someone else on call for a window (holiday, sickness, vacation).
+- **Time**: timestamps are UTC; calendar maths uses the schedule's zone. A 09:00 handover stays at
+  09:00 local across daylight-saving changes (that shift is 23 h or 25 h). Handover times skipped by
+  spring-forward happen when the clock jumps past them; repeated ones happen at the first occurrence.
+- **Gaps are visible**: a schedule with nobody on call pages no one, says so on the incident
+  timeline, and escalation moves on to the next step on time.
+- A schedule that a policy still pages can't be deleted.
+
+![On-call dashboard](docs/screenshots/on-call.jpg)
+
+*Payments' weekly rotation (handovers on Monday 09:00 Athens time) with an override for Jordan's long weekend, next
+to Platform's daily rotation in New York time, which the Platform escalation policy pages.*
+
+Full reference: [docs/on-call.md](docs/on-call.md).
+
 ## Deduplication strategy
 
 Four `checkout-errors` alerts are one incident with `Alerts: 4`, not four pages.
@@ -318,7 +347,12 @@ erDiagram
   organizations ||--o{ teams : has
   organizations ||--o{ escalation_policies : has
   escalation_policies ||--o{ escalation_steps : "ordered steps"
-  escalation_steps ||--o{ escalation_step_targets : "users / teams"
+  escalation_steps ||--o{ escalation_step_targets : "users / teams / schedules"
+  teams ||--o{ on_call_schedules : "on call"
+  on_call_schedules ||--o{ on_call_rotations : "layers"
+  on_call_rotations ||--o{ on_call_participants : "turn order"
+  on_call_schedules ||--o{ on_call_overrides : "cover"
+  on_call_schedules ||--o{ escalation_step_targets : "paged as"
   organizations ||--o{ services : has
   services ||--o{ service_dependencies : "depends on"
   services ||--o{ api_keys : "hashed keys"
@@ -510,7 +544,7 @@ file is stale: `npm run openapi`).
 
 ## Testing
 
-**412 tests**, most of them integration tests against a real Postgres and Redis (no mocks for the
+**464 tests**, most of them integration tests against a real Postgres and Redis (no mocks for the
 database) — strategy, coverage and what they found in [docs/testing.md](docs/testing.md).
 
 ```sh
@@ -529,6 +563,7 @@ npm run loadtest            # alert storm + latency percentiles against a runnin
 | 100 alerts with the same key → **1 incident, 100 attached alerts** | Sequentially *and* all 100 at once (one `incident_created`, 99 `grouped`, one page) |
 | Notification attempt 1 → failure, 2 → failure, **3 → success** | Real BullMQ workers with production job options; all-fail → dead-lettered once |
 | **400 alerts at once for 20 problems** → 20 incidents, 400 attached, one page each, gapless numbers | Two services, shuffled, all concurrent; plus 200 retried deliveries with `Idempotency-Key` recorded once |
+| Escalation job delayed past a **handover** → pages the **new** on-call person | Worker runs the step "tomorrow" (faked clock); also an override added after the incident opened, overlapping overrides, empty rotations, DST and time-zone boundaries in the rotation maths |
 | **Org A cannot read Org B incidents** | 36 id-addressed routes called by Org B's admin with Org A's ids → all `404`; lists clean; the investigator's tools return nothing across tenants |
 
 Also: outages (the app built against a Redis and a Postgres that are down; backends killed

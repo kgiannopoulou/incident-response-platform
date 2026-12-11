@@ -13,6 +13,8 @@ import {
   logBatchSchema,
   loginSchema,
   noteSchema,
+  onCallOverrideSchema,
+  onCallScheduleSchema,
   rotateApiKeySchema,
   serviceDependenciesSchema,
   setIntegrationSecretSchema,
@@ -28,6 +30,9 @@ import {
 import { demoBodySchema } from "./routes/demo";
 import { metricsQuerySchema } from "./routes/metrics";
 import { serviceRulesSchema } from "./routes/services";
+
+const onCallAtQuery = z.object({ at: z.iso.datetime({ offset: true }).optional() });
+const onCallTimelineQuery = z.object({ from: z.iso.datetime({ offset: true }).optional(), to: z.iso.datetime({ offset: true }).optional() });
 
 // OpenAPI 3.1 description of the HTTP API, served at GET /api/v1/openapi.json
 // and committed as docs/openapi.json (`npm run openapi`).
@@ -116,6 +121,15 @@ export const OPERATIONS: Operation[] = [
   { method: "post", path: "/escalation-policies", tag: "Escalation", summary: "Create a policy", auth: "admin", body: escalationPolicySchema, status: 201 },
   { method: "put", path: "/escalation-policies/:id", tag: "Escalation", summary: "Replace a policy", auth: "admin", body: escalationPolicySchema },
   { method: "delete", path: "/escalation-policies/:id", tag: "Escalation", summary: "Delete an unused policy", auth: "admin", status: 204 },
+  { method: "get", path: "/on-call/schedules", tag: "On-call", summary: "On-call schedules with who is on call now and next", auth: "session" },
+  { method: "get", path: "/on-call/schedules/:id", tag: "On-call", summary: "One schedule with rotations, overrides and upcoming shifts", auth: "session" },
+  { method: "get", path: "/on-call/schedules/:id/on-call", tag: "On-call", summary: "Who is on call at an instant (default: now)", auth: "session", query: onCallAtQuery },
+  { method: "get", path: "/on-call/schedules/:id/timeline", tag: "On-call", summary: "Final shifts over a window (overrides applied), for the calendar", auth: "session", query: onCallTimelineQuery },
+  { method: "post", path: "/on-call/schedules", tag: "On-call", summary: "Create a schedule", auth: "admin", body: onCallScheduleSchema, status: 201 },
+  { method: "put", path: "/on-call/schedules/:id", tag: "On-call", summary: "Replace a schedule and its rotations", auth: "admin", body: onCallScheduleSchema },
+  { method: "delete", path: "/on-call/schedules/:id", tag: "On-call", summary: "Delete a schedule no escalation policy uses", auth: "admin", status: 204 },
+  { method: "post", path: "/on-call/schedules/:id/overrides", tag: "On-call", summary: "Put someone else on call for a window (holiday, sickness, vacation)", auth: "admin", body: onCallOverrideSchema, status: 201 },
+  { method: "delete", path: "/on-call/schedules/:id/overrides/:overrideId", tag: "On-call", summary: "Remove an override", auth: "admin", status: 204 },
 
   { method: "get", path: "/webhooks", tag: "Webhooks", summary: "Webhook endpoints", auth: "admin" },
   { method: "post", path: "/webhooks", tag: "Webhooks", summary: "Create an endpoint (the signing secret is shown once)", auth: "admin", body: createWebhookSchema, status: 201 },

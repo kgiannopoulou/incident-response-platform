@@ -1,4 +1,4 @@
-import { pageNextEscalationStep, queueWebhookEvent, type PoolClient } from "@irp/database";
+import { describePagedRecipients, pageNextEscalationStep, pagedMetadata, queueWebhookEvent, type PoolClient } from "@irp/database";
 import {
   ackTimeoutMinutesFor,
   type AlertSeverity,
@@ -383,10 +383,9 @@ export async function escalateNow(db: PoolClient, fx: Effects, incident: Inciden
 
   fx.deliverWebhooks(await queueWebhookEvent(db, "incident.escalated", updated.id, { actor: actor?.name }));
 
-  const names = paged.recipients.map((t) => t.name).join(", ") || "nobody (empty step)";
+  const names = describePagedRecipients(paged);
   await addTimeline(db, fx, updated, "INCIDENT_ESCALATED", `Escalated to level ${paged.level}: paged ${names}`, actor, {
-    level: paged.level,
-    userIds: paged.recipients.map((t) => t.id),
+    ...pagedMetadata(paged),
     manual: true,
   });
   await audit(db, {

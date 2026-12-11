@@ -9,6 +9,11 @@ import { useApi } from "@/lib/use-api";
 import type { EscalationPolicy } from "@/lib/types";
 
 type Person = { id: number; name: string };
+
+const TARGET_STYLE: Record<EscalationTargetType, string | undefined> = { user: undefined, team: "text-sky-300", on_call_schedule: "text-emerald-300" };
+// "Payments team", "On call: Payments primary", "Sam".
+const targetLabel = (type: EscalationTargetType, name: string) =>
+  type === "team" ? `${name} team` : type === "on_call_schedule" ? `On call: ${name}` : name;
 type DraftStep = { delayMinutes: number; targets: { targetType: EscalationTargetType; targetId: number }[] };
 type Draft = { id: number | null; name: string; description: string; ackTimeoutMinutes: number | null; steps: DraftStep[] };
 
@@ -41,9 +46,7 @@ function PolicyChain({ policy }: { policy: EscalationPolicy }) {
                   {step.targets.map((t, j) => (
                     <Fragment key={`${t.targetType}-${t.targetId}`}>
                       {j > 0 && ", "}
-                      <span className={t.targetType === "team" ? "text-sky-300" : undefined}>
-                        {t.targetType === "team" ? `${t.name} team` : t.name}
-                      </span>
+                      <span className={TARGET_STYLE[t.targetType]}>{targetLabel(t.targetType, t.name)}</span>
                     </Fragment>
                   ))}
                 </p>
@@ -61,6 +64,7 @@ function PolicyEditor({
   setDraft,
   users,
   teams,
+  schedules,
   onSaved,
   onCancel,
 }: {
@@ -68,6 +72,7 @@ function PolicyEditor({
   setDraft: (d: Draft) => void;
   users: Person[];
   teams: Person[];
+  schedules: Person[];
   onSaved: () => void;
   onCancel: () => void;
 }) {
@@ -76,7 +81,7 @@ function PolicyEditor({
 
   const updateStep = (i: number, step: DraftStep) => setDraft({ ...draft, steps: draft.steps.map((s, j) => (j === i ? step : s)) });
   const nameOf = (t: DraftStep["targets"][number]) =>
-    (t.targetType === "team" ? teams : users).find((p) => p.id === t.targetId)?.name ?? "?";
+    ({ team: teams, user: users, on_call_schedule: schedules })[t.targetType].find((p) => p.id === t.targetId)?.name ?? "?";
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -145,7 +150,7 @@ function PolicyEditor({
             <div className="mt-2 flex flex-wrap gap-1.5">
               {step.targets.map((t) => (
                 <span key={`${t.targetType}-${t.targetId}`} className="inline-flex items-center gap-1 rounded-full bg-zinc-800 px-2 py-0.5 text-xs text-zinc-200">
-                  {t.targetType === "team" ? `${nameOf(t)} team` : nameOf(t)}
+                  {targetLabel(t.targetType, nameOf(t))}
                   <button
                     type="button"
                     aria-label="Remove target"
@@ -169,6 +174,15 @@ function PolicyEditor({
                 }}
               >
                 <option value="">+ Add target…</option>
+                {schedules.length > 0 && (
+                  <optgroup label="Whoever is on call">
+                    {schedules.map((s) => (
+                      <option key={s.id} value={`on_call_schedule:${s.id}`}>
+                        On call: {s.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
                 <optgroup label="Teams">
                   {teams.map((t) => (
                     <option key={t.id} value={`team:${t.id}`}>
@@ -218,6 +232,7 @@ export default function EscalationPoliciesPage() {
   const policies = useApi<{ policies: EscalationPolicy[] }>("/escalation-policies");
   const users = useApi<{ users: Person[] }>(isAdmin ? "/users" : null);
   const teams = useApi<{ teams: Person[] }>(isAdmin ? "/teams" : null);
+  const schedules = useApi<{ schedules: Person[] }>(isAdmin ? "/on-call/schedules" : null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -247,6 +262,7 @@ export default function EscalationPoliciesPage() {
           <h1 className="text-2xl font-semibold">Escalation policies</h1>
           <p className="text-sm text-zinc-400">
             Who gets paged while an incident stays unacknowledged. Delays count from when the incident triggered; acknowledging stops the chain.
+            An on-call target pages whoever is on call when the step runs.
           </p>
         </div>
         {isAdmin && !draft && <Button onClick={() => setDraft(EMPTY_DRAFT)}>New policy</Button>}
@@ -260,6 +276,7 @@ export default function EscalationPoliciesPage() {
             setDraft={setDraft}
             users={users.data?.users ?? []}
             teams={teams.data?.teams ?? []}
+            schedules={schedules.data?.schedules ?? []}
             onCancel={() => setDraft(null)}
             onSaved={() => {
               setDraft(null);

@@ -12,7 +12,9 @@ import type { IncidentSeverity } from "./domain";
 // Pure code shared by the API (validation, manual escalation), the worker
 // (automatic escalation) and the web editor.
 
-export const ESCALATION_TARGET_TYPES = ["user", "team"] as const;
+// A step pages individual users, every member of a team, or whoever is on
+// call for an on-call schedule at the moment the step is paged.
+export const ESCALATION_TARGET_TYPES = ["user", "team", "on_call_schedule"] as const;
 export type EscalationTargetType = (typeof ESCALATION_TARGET_TYPES)[number];
 
 export const MAX_ESCALATION_STEPS = 10;

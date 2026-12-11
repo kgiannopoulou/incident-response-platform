@@ -13,7 +13,7 @@
 //   postgres-primary   ir_live_dev_postgres_primary
 //   iot-gateway        ir_live_dev_iot_gateway
 import bcrypt from "bcryptjs";
-import { DEMO_DEPENDENCIES, ulid } from "@irp/shared";
+import { addDays, DEMO_DEPENDENCIES, localDateOf, ulid } from "@irp/shared";
 import { apiKeyDisplayPrefix, hashApiKey } from "@irp/shared/crypto";
 import { createPool, withTransaction } from "./index";
 import { incidentHistory } from "./seed-history";
@@ -75,10 +75,42 @@ async function main() {
     const payments = await team("Payments", [users.sam, users.jordan]);
     const platform = await team("Platform", [users.jordan, users.alex]);
 
+    // On-call schedules. Payments hands over weekly on Monday 09:00 Athens
+    // time, starting this week's Monday; Platform hands over daily at 09:00
+    // New York time. Platform's escalation policy pages whoever is on call.
+    const schedule = async (
+      name: string,
+      teamId: number,
+      timeZone: string,
+      rotation: { startDate: string; lengthUnit: "day" | "week"; participants: number[] }
+    ) => {
+      const { rows } = await db.query(
+        `INSERT INTO on_call_schedules (organization_id, team_id, name, time_zone, created_by) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+        [org.id, teamId, name, timeZone, users.alex]
+      );
+      const { rows: rot } = await db.query(
+        `INSERT INTO on_call_rotations (schedule_id, position, name, start_date, handover_time, length_unit, length_count)
+         VALUES ($1, 1, 'Primary', $2, '09:00', $3, 1) RETURNING id`,
+        [rows[0].id, rotation.startDate, rotation.lengthUnit]
+      );
+      for (const [i, userId] of rotation.participants.entries()) {
+        await db.query(`INSERT INTO on_call_participants (rotation_id, user_id, position) VALUES ($1, $2, $3)`, [rot[0].id, userId, i + 1]);
+      }
+      return rows[0].id as number;
+    };
+    const today = localDateOf(new Date(), "Europe/Athens");
+    const monday = addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
+    await schedule("Payments primary", payments, "Europe/Athens", { startDate: monday, lengthUnit: "week", participants: [users.sam, users.jordan] });
+    const platformOnCall = await schedule("Platform primary", platform, "America/New_York", {
+      startDate: addDays(today, -7),
+      lengthUnit: "day",
+      participants: [users.jordan, users.alex],
+    });
+
     // Delays are minutes since the incident triggered. The checkout policy
     // is the plan's 0 / 5 / 10, plus a 2-minute acknowledgement timeout for
     // SEV1/SEV2 so the fast lane is visible in a demo.
-    type Target = { user?: number; team?: number };
+    type Target = { user?: number; team?: number; schedule?: number };
     const policy = async (
       name: string,
       description: string,
@@ -97,8 +129,14 @@ async function main() {
         );
         for (const target of step.targets) {
           await db.query(
-            `INSERT INTO escalation_step_targets (step_id, target_type, user_id, team_id) VALUES ($1, $2, $3, $4)`,
-            [stepRows[0].id, target.user ? "user" : "team", target.user ?? null, target.team ?? null]
+            `INSERT INTO escalation_step_targets (step_id, target_type, user_id, team_id, schedule_id) VALUES ($1, $2, $3, $4, $5)`,
+            [
+              stepRows[0].id,
+              target.user ? "user" : target.team ? "team" : "on_call_schedule",
+              target.user ?? null,
+              target.team ?? null,
+              target.schedule ?? null,
+            ]
           );
         }
       }
@@ -110,7 +148,7 @@ async function main() {
       { delay: 10, targets: [{ user: users.riley }] },
     ]);
     const platformPolicy = await policy("Platform on-call", "Platform engineer on call, then the team lead", null, [
-      { delay: 0, targets: [{ user: users.jordan }] },
+      { delay: 0, targets: [{ schedule: platformOnCall }] },
       { delay: 3, targets: [{ user: users.alex }] },
     ]);
 

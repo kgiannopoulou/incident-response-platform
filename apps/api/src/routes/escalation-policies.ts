@@ -7,8 +7,9 @@ import { requireAdmin } from "../lib/auth";
 import { runTx } from "../lib/effects";
 import { HttpError, notFound, parseId } from "../lib/http";
 
-// Escalation policies: ordered steps, each paging users and/or teams a
-// number of minutes after an incident triggers if nobody has acknowledged.
+// Escalation policies: ordered steps, each paging users, teams and/or
+// whoever is on call for an on-call schedule, a number of minutes after an
+// incident triggers if nobody has acknowledged.
 //
 //   GET    /escalation-policies        every policy with steps, targets, services
 //   GET    /escalation-policies/:id
@@ -32,11 +33,13 @@ async function loadPolicies(db: Db, organizationId: number, policyId: number | n
            'targets', (
              SELECT COALESCE(json_agg(json_build_object(
                'targetType', t.target_type,
-               'targetId', COALESCE(t.user_id, t.team_id),
-               'name', COALESCE(u.name, tm.name)) ORDER BY t.target_type DESC, COALESCE(u.name, tm.name)), '[]')
+               'targetId', COALESCE(t.user_id, t.team_id, t.schedule_id),
+               'name', COALESCE(u.name, tm.name, oc.name))
+               ORDER BY array_position(ARRAY['user', 'team', 'on_call_schedule'], t.target_type), COALESCE(u.name, tm.name, oc.name)), '[]')
              FROM escalation_step_targets t
              LEFT JOIN users u ON u.id = t.user_id
              LEFT JOIN teams tm ON tm.id = t.team_id
+             LEFT JOIN on_call_schedules oc ON oc.id = t.schedule_id
              WHERE t.step_id = s.id)
          ) ORDER BY s.position)
          FROM escalation_steps s WHERE s.policy_id = p.id), '[]') AS steps,
@@ -51,19 +54,22 @@ async function loadPolicies(db: Db, organizationId: number, policyId: number | n
   return rows;
 }
 
-// Every user/team a policy targets must belong to the caller's organization.
+// Every user/team/schedule a policy targets must belong to the caller's organization.
 async function assertTargetsInOrg(db: Db, organizationId: number, policy: EscalationPolicyInput) {
   const targets = policy.steps.flatMap((s) => s.targets);
   const userIds = [...new Set(targets.filter((t) => t.targetType === "user").map((t) => t.targetId))];
   const teamIds = [...new Set(targets.filter((t) => t.targetType === "team").map((t) => t.targetId))];
-  const { rows } = await db.query<{ users: number; teams: number }>(
+  const scheduleIds = [...new Set(targets.filter((t) => t.targetType === "on_call_schedule").map((t) => t.targetId))];
+  const { rows } = await db.query<{ users: number; teams: number; schedules: number }>(
     `SELECT
        (SELECT count(*)::int FROM organization_members WHERE organization_id = $1 AND user_id = ANY($2::int[])) AS users,
-       (SELECT count(*)::int FROM teams WHERE organization_id = $1 AND id = ANY($3::int[])) AS teams`,
-    [organizationId, userIds, teamIds]
+       (SELECT count(*)::int FROM teams WHERE organization_id = $1 AND id = ANY($3::int[])) AS teams,
+       (SELECT count(*)::int FROM on_call_schedules WHERE organization_id = $1 AND id = ANY($4::int[])) AS schedules`,
+    [organizationId, userIds, teamIds, scheduleIds]
   );
   if (rows[0].users !== userIds.length) throw new HttpError(400, "Unknown user in escalation targets");
   if (rows[0].teams !== teamIds.length) throw new HttpError(400, "Unknown team in escalation targets");
+  if (rows[0].schedules !== scheduleIds.length) throw new HttpError(400, "Unknown on-call schedule in escalation targets");
 }
 
 async function writeSteps(db: Db, policyId: number, policy: EscalationPolicyInput) {
@@ -75,8 +81,14 @@ async function writeSteps(db: Db, policyId: number, policy: EscalationPolicyInpu
     );
     for (const target of step.targets) {
       await db.query(
-        `INSERT INTO escalation_step_targets (step_id, target_type, user_id, team_id) VALUES ($1, $2, $3, $4)`,
-        [rows[0].id, target.targetType, target.targetType === "user" ? target.targetId : null, target.targetType === "team" ? target.targetId : null]
+        `INSERT INTO escalation_step_targets (step_id, target_type, user_id, team_id, schedule_id) VALUES ($1, $2, $3, $4, $5)`,
+        [
+          rows[0].id,
+          target.targetType,
+          target.targetType === "user" ? target.targetId : null,
+          target.targetType === "team" ? target.targetId : null,
+          target.targetType === "on_call_schedule" ? target.targetId : null,
+        ]
       );
     }
   }

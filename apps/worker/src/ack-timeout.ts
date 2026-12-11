@@ -1,4 +1,4 @@
-import { pageNextEscalationStep, queueWebhookEvent, withTransaction } from "@irp/database";
+import { describePagedRecipients, pageNextEscalationStep, pagedMetadata, queueWebhookEvent, withTransaction } from "@irp/database";
 import {
   deliverJobOptions,
   escalateJobOptions,
@@ -67,13 +67,13 @@ export async function handleAckTimeout(ctx: WorkerContext, incidentId: number) {
       ? await pageNextEscalationStep(db, incident, incident.policy_id)
       : null;
     if (paged) {
-      const names = paged.recipients.map((r) => r.name).join(", ") || "nobody (empty step)";
+      const names = describePagedRecipients(paged);
       await db.query(
         `INSERT INTO timeline_events (incident_id, event_type, message, metadata) VALUES ($1, 'INCIDENT_ESCALATED', $2, $3)`,
         [
           incidentId,
           `Acknowledgement timeout — escalated to level ${paged.level} early: paged ${names}`,
-          JSON.stringify({ level: paged.level, userIds: paged.recipients.map((r) => r.id), reason: "ack_timeout" }),
+          JSON.stringify({ ...pagedMetadata(paged), reason: "ack_timeout" }),
         ]
       );
     } else {
