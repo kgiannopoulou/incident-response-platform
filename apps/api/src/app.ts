@@ -14,6 +14,7 @@ import { authRouter } from "./routes/auth";
 import { demoRouter } from "./routes/demo";
 import { escalationPoliciesRouter } from "./routes/escalation-policies";
 import { incidentsRouter } from "./routes/incidents";
+import { integrationReceiverRouter, integrationsAdminRouter } from "./routes/integrations";
 import { investigationsRouter } from "./routes/investigations";
 import { metricsRouter } from "./routes/metrics";
 import { orgRouter } from "./routes/org";
@@ -36,6 +37,10 @@ export function createApp(given: Deps) {
   app.use(csrfProtection(deps.webOrigin));
   // Bodies are JSON only and small: alerts, notes, policies. A form-encoded
   // or text/plain body (what a cross-site <form> can send) is never parsed.
+  // Monitoring-provider webhooks are signed over their exact bytes, so their
+  // bodies are kept raw (and parsed after verification). Sentry events with
+  // stack traces can be large, hence the higher limit.
+  app.use("/api/v1/integrations", express.raw({ type: () => true, limit: "1mb" }));
   app.use(express.json({ limit: "256kb" }));
 
   // Liveness: the process is up and serving. Container orchestrators restart
@@ -82,6 +87,7 @@ export function createApp(given: Deps) {
   v1.use("/alerts", alertsRouter(deps)); // ingestion uses integration keys, the feed uses sessions
   v1.use("/deployments", deploymentsRouter(deps)); // same: CI/CD reports with keys, the list uses sessions
   v1.use("/logs", logsRouter(deps));
+  v1.use("/integrations", integrationReceiverRouter(deps)); // Prometheus, Grafana, Sentry, GitHub: provider secrets
   v1.use(requireAuth(deps.jwtSecret));
   v1.use("/incidents/:number/postmortem", postmortemRouter(deps));
   v1.use("/incidents/:number/investigations", investigationsRouter(deps));
@@ -91,6 +97,7 @@ export function createApp(given: Deps) {
   v1.use("/demo", demoRouter(deps));
   v1.use("/services", servicesRouter(deps));
   v1.use("/escalation-policies", escalationPoliciesRouter(deps));
+  v1.use("/admin/integrations", requireAdmin, integrationsAdminRouter(deps));
   v1.use("/admin", requireAdmin, adminRouter(deps));
   v1.use("/webhooks", webhooksRouter(deps));
   v1.use("/", orgRouter(deps));

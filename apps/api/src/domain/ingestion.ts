@@ -63,7 +63,10 @@ export async function ingestAlert(
   apiKeyId: number | null,
   payload: AlertPayload,
   // From the Idempotency-Key header; requestHash = sha256 of the body.
-  idempotency?: { key: string; requestHash: string }
+  idempotency?: { key: string; requestHash: string },
+  // Set when the alert arrived through a monitoring integration
+  // (routes/integrations.ts) rather than POST /alerts with an API key.
+  integrationId: number | null = null
 ): Promise<IngestResult> {
   const dedupKey = payload.deduplicationKey ?? computeDedupKey(service.id, payload.source, payload.title!);
   const fx = new Effects();
@@ -78,8 +81,8 @@ export async function ingestAlert(
     const insertAlert = async (status: AlertStatus, ruleId: number | null) => {
       const { rows } = await db.query<{ id: number; public_id: string; received_at: Date }>(
         `INSERT INTO alerts (organization_id, service_id, public_id, api_key_id, dedup_key, title, description,
-                             severity, source, metadata, status, matched_rule_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+                             severity, source, metadata, status, matched_rule_id, integration_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
          RETURNING id, public_id, received_at`,
         [
           service.organization_id,
@@ -94,6 +97,7 @@ export async function ingestAlert(
           JSON.stringify(payload.metadata),
           status,
           ruleId,
+          integrationId,
         ]
       );
       fx.publish(service.organization_id, { type: "alert.received", alertId: rows[0].id, serviceId: service.id });

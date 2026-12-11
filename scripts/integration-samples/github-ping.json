@@ -1,0 +1,6 @@
+{
+  "zen": "Design for failure.",
+  "hook_id": 512345678,
+  "hook": { "type": "Repository", "id": 512345678, "events": ["workflow_run"], "active": true, "config": { "content_type": "json" } },
+  "repository": { "full_name": "acme/checkout-api", "name": "checkout-api" }
+}

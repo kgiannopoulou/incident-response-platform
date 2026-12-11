@@ -14,6 +14,7 @@ const NAV = [
   { href: "/postmortems", label: "Postmortems" },
   { href: "/services", label: "Services" },
   { href: "/escalation-policies", label: "Escalation" },
+  { href: "/integrations", label: "Integrations", adminOnly: true },
   { href: "/webhooks", label: "Webhooks", adminOnly: true },
   { href: "/audit", label: "Audit log", adminOnly: true },
   { href: "/system", label: "System", adminOnly: true },

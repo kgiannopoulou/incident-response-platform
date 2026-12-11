@@ -3,7 +3,7 @@
   "info": {
     "title": "Fireline — Incident Response Platform API",
     "version": "1.0.0",
-    "description": "Alert ingestion, incident lifecycle, escalation, investigations and postmortems. Machine endpoints (alerts, deployments, logs) authenticate with a per-service API key; everything else with the session cookie or a Bearer session token. Prose reference: docs/api.md.",
+    "description": "Alert ingestion, incident lifecycle, escalation, investigations and postmortems. Machine endpoints (alerts, deployments, logs) authenticate with a per-service API key; monitoring-provider webhooks (/integrations/{provider}/{integrationId}) with the integration's secret or signature; everything else with the session cookie or a Bearer session token. Prose reference: docs/api.md.",
     "license": {
       "name": "MIT"
     }
@@ -17,6 +17,9 @@
   "tags": [
     {
       "name": "Ingestion"
+    },
+    {
+      "name": "Integrations"
     },
     {
       "name": "Auth"
@@ -456,6 +459,69 @@
           },
           "403": {
             "$ref": "#/components/responses/E403"
+          },
+          "413": {
+            "$ref": "#/components/responses/E413"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        }
+      }
+    },
+    "/integrations/{provider}/{integrationId}": {
+      "post": {
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Monitoring-provider webhook (provider = prometheus | grafana | sentry | github); body is the provider's own format",
+        "operationId": "postIntegrationsByProviderByIntegrationId",
+        "security": [
+          {
+            "providerSecret": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "integrationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
           },
           "413": {
             "$ref": "#/components/responses/E413"
@@ -3959,6 +4025,568 @@
         }
       }
     },
+    "/admin/integrations": {
+      "get": {
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Monitoring integrations and their last delivery",
+        "operationId": "getAdminIntegrations",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "sessionToken": []
+          }
+        ],
+        "description": "Requires the admin role.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Connect a provider (the secret is shown once)",
+        "operationId": "postAdminIntegrations",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "sessionToken": []
+          }
+        ],
+        "description": "Requires the admin role.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "prometheus",
+                      "grafana",
+                      "sentry",
+                      "github"
+                    ]
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "serviceId": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "routeByService": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "defaultSeverity": {
+                    "default": "high",
+                    "type": "string",
+                    "enum": [
+                      "critical",
+                      "high",
+                      "warning",
+                      "info"
+                    ]
+                  },
+                  "config": {
+                    "default": {},
+                    "type": "object",
+                    "properties": {
+                      "branches": {
+                        "default": [],
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "workflows": {
+                        "default": [],
+                        "maxItems": 50,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "secret": {
+                    "type": "string",
+                    "minLength": 16,
+                    "maxLength": 200,
+                    "pattern": "^[!-~]+$"
+                  }
+                },
+                "required": [
+                  "provider",
+                  "name",
+                  "serviceId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          }
+        }
+      }
+    },
+    "/admin/integrations/{id}": {
+      "patch": {
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Update an integration",
+        "operationId": "patchAdminIntegrationsById",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "sessionToken": []
+          }
+        ],
+        "description": "Requires the admin role.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "serviceId": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "routeByService": {
+                    "type": "boolean"
+                  },
+                  "defaultSeverity": {
+                    "type": "string",
+                    "enum": [
+                      "critical",
+                      "high",
+                      "warning",
+                      "info"
+                    ]
+                  },
+                  "config": {
+                    "type": "object",
+                    "properties": {
+                      "branches": {
+                        "default": [],
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "workflows": {
+                        "default": [],
+                        "maxItems": 50,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Delete an integration",
+        "operationId": "deleteAdminIntegrationsById",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "sessionToken": []
+          }
+        ],
+        "description": "Requires the admin role.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          }
+        }
+      }
+    },
+    "/admin/integrations/{id}/rotate-secret": {
+      "post": {
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Generate a new secret",
+        "operationId": "postAdminIntegrationsByIdRotateSecret",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "sessionToken": []
+          }
+        ],
+        "description": "Requires the admin role.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          }
+        }
+      }
+    },
+    "/admin/integrations/{id}/secret": {
+      "put": {
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Set the secret (e.g. Sentry's client secret)",
+        "operationId": "putAdminIntegrationsByIdSecret",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "sessionToken": []
+          }
+        ],
+        "description": "Requires the admin role.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "secret": {
+                    "type": "string",
+                    "minLength": 16,
+                    "maxLength": 200,
+                    "pattern": "^[!-~]+$"
+                  }
+                },
+                "required": [
+                  "secret"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          }
+        }
+      }
+    },
+    "/admin/integrations/{id}/test": {
+      "post": {
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Verify and normalize a signed sample notification (ingests nothing)",
+        "operationId": "postAdminIntegrationsByIdTest",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "sessionToken": []
+          }
+        ],
+        "description": "Requires the admin role.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          }
+        }
+      }
+    },
+    "/admin/integrations/{id}/deliveries": {
+      "get": {
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "The last 100 deliveries and what happened",
+        "operationId": "getAdminIntegrationsByIdDeliveries",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "sessionToken": []
+          }
+        ],
+        "description": "Requires the admin role.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          }
+        }
+      }
+    },
     "/admin/queues": {
       "get": {
         "tags": [
@@ -4420,6 +5048,11 @@
         "type": "http",
         "scheme": "bearer",
         "description": "Per-service integration key: Authorization: Bearer ir_live_…"
+      },
+      "providerSecret": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "The integration's secret, presented as the provider supports: Bearer token (Prometheus, optionally Grafana) or HMAC-SHA256 signature of the raw body (Grafana X-Grafana-Alerting-Signature, Sentry Sentry-Hook-Signature, GitHub X-Hub-Signature-256)."
       },
       "sessionCookie": {
         "type": "apiKey",

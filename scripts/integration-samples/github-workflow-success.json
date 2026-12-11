@@ -1,0 +1,35 @@
+{
+  "action": "completed",
+  "workflow_run": {
+    "id": 9876549999,
+    "name": "Deploy",
+    "display_title": "Revert payment gateway client bump",
+    "head_branch": "main",
+    "head_sha": "8c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d",
+    "run_number": 413,
+    "run_attempt": 1,
+    "event": "push",
+    "status": "completed",
+    "conclusion": "success",
+    "workflow_id": 161335,
+    "html_url": "https://github.com/acme/checkout-api/actions/runs/9876549999",
+    "actor": {
+      "login": "riley"
+    },
+    "updated_at": "2026-12-11T09:52:40Z"
+  },
+  "workflow": {
+    "id": 161335,
+    "name": "Deploy",
+    "path": ".github/workflows/deploy.yml"
+  },
+  "repository": {
+    "full_name": "acme/checkout-api",
+    "name": "checkout-api",
+    "default_branch": "main",
+    "html_url": "https://github.com/acme/checkout-api"
+  },
+  "sender": {
+    "login": "riley"
+  }
+}

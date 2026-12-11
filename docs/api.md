@@ -228,6 +228,16 @@ acknowledged within it gets its next step paged immediately. Incidents expose th
 }
 ```
 
+## Monitoring integrations
+
+`POST /integrations/{prometheus|grafana|sentry|github}/{integrationId}` accepts each provider's own
+webhook format, authenticated with the integration's secret (Bearer or HMAC signature), and feeds
+the normalized alerts to the same pipeline as `POST /alerts`. Responses: `202` accepted (each
+alert's decision and incident), `200` ignored, `400` malformed JSON / wrong format, `401` bad
+signature, `403` disabled, `404` unknown, `503` retry. Admin endpoints live under
+`/admin/integrations`. Full reference, provider setup and sample payloads:
+[integrations.md](integrations.md).
+
 ## Deployments and logs *(API key — evidence for the investigator)*
 
 Sent with the service's API key, like alerts (same authentication, per-key rate limit, `403` when a

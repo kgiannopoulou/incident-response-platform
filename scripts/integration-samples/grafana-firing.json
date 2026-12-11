@@ -1,0 +1,31 @@
+{
+  "receiver": "Fireline",
+  "status": "firing",
+  "orgId": 1,
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": { "alertname": "Checkout DB connections saturated", "grafana_folder": "Checkout", "severity": "high", "service": "checkout-api" },
+      "annotations": { "summary": "Postgres pool at 98% for checkout-api", "description": "Connection pool utilisation has been above 95% for 10 minutes." },
+      "startsAt": "2026-12-11T09:20:00Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "generatorURL": "http://grafana:3000/alerting/grafana/fe3k2l/view",
+      "fingerprint": "57c6d9296de2ad39",
+      "silenceURL": "http://grafana:3000/alerting/silence/new?matcher=alertname%3DCheckout+DB",
+      "dashboardURL": "http://grafana:3000/d/checkout-db",
+      "panelURL": "http://grafana:3000/d/checkout-db?viewPanel=2",
+      "values": { "B": 0.98 },
+      "valueString": "[ var='B' labels={service=checkout-api} value=0.98 ]"
+    }
+  ],
+  "groupLabels": { "alertname": "Checkout DB connections saturated", "grafana_folder": "Checkout" },
+  "commonLabels": { "alertname": "Checkout DB connections saturated", "grafana_folder": "Checkout", "severity": "high", "service": "checkout-api" },
+  "commonAnnotations": { "summary": "Postgres pool at 98% for checkout-api" },
+  "externalURL": "http://grafana:3000/",
+  "version": "1",
+  "groupKey": "{}/{alertname=\"Checkout DB connections saturated\"}:{alertname=\"Checkout DB connections saturated\"}",
+  "truncatedAlerts": 0,
+  "title": "[FIRING:1] Checkout DB connections saturated Checkout (high checkout-api)",
+  "state": "alerting",
+  "message": "**Firing**\n\nValue: B=0.98"
+}

@@ -13,3 +13,4 @@ export * from "./escalation";
 export * from "./webhooks";
 export * from "./demo";
 export * from "./investigation";
+export * from "./integrations";

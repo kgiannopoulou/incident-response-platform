@@ -5,6 +5,7 @@ import {
   applyAiDraftSchema,
   createApiKeySchema,
   createIncidentSchema,
+  createIntegrationSchema,
   createServiceSchema,
   createWebhookSchema,
   deploymentPayloadSchema,
@@ -14,8 +15,10 @@ import {
   noteSchema,
   rotateApiKeySchema,
   serviceDependenciesSchema,
+  setIntegrationSecretSchema,
   updateActionItemSchema,
   updatePostmortemSchema,
+  updateIntegrationSchema,
   updateResponderSchema,
   updateServiceSchema,
   updateSeveritySchema,
@@ -34,7 +37,7 @@ import { serviceRulesSchema } from "./routes/services";
 // other direction: every route registered in app.ts is in this table, and the
 // committed file is current.
 
-type Auth = "none" | "apiKey" | "session" | "admin";
+type Auth = "none" | "apiKey" | "provider" | "session" | "admin";
 type Operation = {
   method: "get" | "post" | "put" | "patch" | "delete";
   path: string; // Express syntax, relative to the server URL: /alerts/:id
@@ -55,6 +58,7 @@ export const OPERATIONS: Operation[] = [
   { method: "post", path: "/alerts", tag: "Ingestion", summary: "Ingest an alert (trigger or resolve); grouped by deduplication key", auth: "apiKey", body: alertPayloadSchema, status: 202, response: "AlertAccepted" },
   { method: "post", path: "/deployments", tag: "Ingestion", summary: "Report a deployment (CI/CD)", auth: "apiKey", body: deploymentPayloadSchema, status: 201 },
   { method: "post", path: "/logs", tag: "Ingestion", summary: "Send a batch of log events", auth: "apiKey", body: logBatchSchema, status: 202 },
+  { method: "post", path: "/integrations/:provider/:integrationId", tag: "Integrations", summary: "Monitoring-provider webhook (provider = prometheus | grafana | sentry | github); body is the provider's own format", auth: "provider", status: 202 },
 
   { method: "post", path: "/auth/login", tag: "Auth", summary: "Log in; sets the irp_session cookie and returns a token", auth: "none", body: loginSchema },
   { method: "post", path: "/auth/logout", tag: "Auth", summary: "Clear the session cookie", auth: "none", status: 204 },
@@ -122,6 +126,15 @@ export const OPERATIONS: Operation[] = [
   { method: "get", path: "/webhooks/:id/deliveries", tag: "Webhooks", summary: "Delivery log", auth: "admin" },
   { method: "post", path: "/webhooks/deliveries/:id/redeliver", tag: "Webhooks", summary: "Redeliver one delivery", auth: "admin", status: 202 },
 
+  { method: "get", path: "/admin/integrations", tag: "Integrations", summary: "Monitoring integrations and their last delivery", auth: "admin" },
+  { method: "post", path: "/admin/integrations", tag: "Integrations", summary: "Connect a provider (the secret is shown once)", auth: "admin", body: createIntegrationSchema, status: 201 },
+  { method: "patch", path: "/admin/integrations/:id", tag: "Integrations", summary: "Update an integration", auth: "admin", body: updateIntegrationSchema },
+  { method: "delete", path: "/admin/integrations/:id", tag: "Integrations", summary: "Delete an integration", auth: "admin", status: 204 },
+  { method: "post", path: "/admin/integrations/:id/rotate-secret", tag: "Integrations", summary: "Generate a new secret", auth: "admin" },
+  { method: "put", path: "/admin/integrations/:id/secret", tag: "Integrations", summary: "Set the secret (e.g. Sentry's client secret)", auth: "admin", body: setIntegrationSecretSchema },
+  { method: "post", path: "/admin/integrations/:id/test", tag: "Integrations", summary: "Verify and normalize a signed sample notification (ingests nothing)", auth: "admin" },
+  { method: "get", path: "/admin/integrations/:id/deliveries", tag: "Integrations", summary: "The last 100 deliveries and what happened", auth: "admin" },
+
   { method: "get", path: "/admin/queues", tag: "Operations", summary: "Job counts per queue and live workers", auth: "admin" },
   { method: "get", path: "/admin/ingestion", tag: "Operations", summary: "Alert ingestion throughput and latency percentiles (this API process)", auth: "admin", response: "IngestionStats" },
   { method: "get", path: "/admin/dead-letter", tag: "Operations", summary: "Jobs that used up their retries", auth: "admin" },
@@ -139,6 +152,7 @@ export const OPERATIONS: Operation[] = [
 const SECURITY: Record<Auth, Record<string, string[]>[] | undefined> = {
   none: [],
   apiKey: [{ apiKey: [] }],
+  provider: [{ providerSecret: [] }],
   session: [{ sessionCookie: [] }, { sessionToken: [] }],
   admin: [{ sessionCookie: [] }, { sessionToken: [] }],
 };
@@ -146,6 +160,7 @@ const SECURITY: Record<Auth, Record<string, string[]>[] | undefined> = {
 const ERROR_STATUSES: Record<Auth, number[]> = {
   none: [400],
   apiKey: [400, 401, 403, 413, 429, 503],
+  provider: [400, 401, 403, 404, 413, 429, 503],
   session: [400, 401, 404, 409],
   admin: [400, 401, 403, 404, 409],
 };
@@ -214,7 +229,7 @@ export function buildOpenApi() {
       title: "Fireline — Incident Response Platform API",
       version: "1.0.0",
       description:
-        "Alert ingestion, incident lifecycle, escalation, investigations and postmortems. Machine endpoints (alerts, deployments, logs) authenticate with a per-service API key; everything else with the session cookie or a Bearer session token. Prose reference: docs/api.md.",
+        "Alert ingestion, incident lifecycle, escalation, investigations and postmortems. Machine endpoints (alerts, deployments, logs) authenticate with a per-service API key; monitoring-provider webhooks (/integrations/{provider}/{integrationId}) with the integration's secret or signature; everything else with the session cookie or a Bearer session token. Prose reference: docs/api.md.",
       license: { name: "MIT" },
     },
     servers: [{ url: "http://localhost:4000/api/v1", description: "Local (docker compose / npm run dev:api)" }],
@@ -223,6 +238,12 @@ export function buildOpenApi() {
     components: {
       securitySchemes: {
         apiKey: { type: "http", scheme: "bearer", description: "Per-service integration key: Authorization: Bearer ir_live_…" },
+        providerSecret: {
+          type: "http",
+          scheme: "bearer",
+          description:
+            "The integration's secret, presented as the provider supports: Bearer token (Prometheus, optionally Grafana) or HMAC-SHA256 signature of the raw body (Grafana X-Grafana-Alerting-Signature, Sentry Sentry-Hook-Signature, GitHub X-Hub-Signature-256).",
+        },
         sessionCookie: { type: "apiKey", in: "cookie", name: "irp_session" },
         sessionToken: { type: "http", scheme: "bearer", bearerFormat: "JWT", description: "The token returned by POST /auth/login" },
       },

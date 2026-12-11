@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/kgiannopoulou/incident-response-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/kgiannopoulou/incident-response-platform/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/kgiannopoulou/incident-response-platform/actions/workflows/codeql.yml/badge.svg)](https://github.com/kgiannopoulou/incident-response-platform/actions/workflows/codeql.yml)
-![Tests](https://img.shields.io/badge/tests-367%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-412%20passing-brightgreen)
 [![Coverage](https://img.shields.io/badge/coverage-93%25%20lines-brightgreen)](docs/testing.md)
 [![Ingestion](https://img.shields.io/badge/ingestion-~340%20alerts%2Fs%20per%20API%20process-blue)](docs/benchmarks.md)
 [![OpenAPI](https://img.shields.io/badge/OpenAPI-3.1-6BA539)](docs/openapi.json)
@@ -73,7 +73,7 @@ BullMQ, Next.js 16 / React 19, Tailwind 4, zod, Anthropic SDK, Vitest, Docker Co
 ## Contents
 
 [Architecture](#architecture) · [Features](#features) · [Incident lifecycle](#incident-lifecycle) ·
-[Alert ingestion](#alert-ingestion) · [Deduplication](#deduplication-strategy) ·
+[Alert ingestion](#alert-ingestion) · [Monitoring integrations](#monitoring-integrations) · [Deduplication](#deduplication-strategy) ·
 [Background jobs](#background-jobs) · [Real-time](#real-time-architecture) · [AI](#ai-used-carefully) ·
 [Database](#database-design) · [Security](#security) · [Failure handling](#failure-handling) ·
 [Performance](#performance-under-load) · [Running locally](#running-locally) · [API](#api-documentation) · [Testing](#testing) ·
@@ -84,6 +84,7 @@ BullMQ, Next.js 16 / React 19, Tailwind 4, zod, Anthropic SDK, Vitest, Docker Co
 | | |
 | --- | --- |
 | **Alert ingestion** | `POST /api/v1/alerts` with per-service API keys (hashed), four severities, deduplication keys, metadata, PagerDuty-style `resolve`, `Idempotency-Key`, per-key rate limits |
+| **Monitoring integrations** | Prometheus Alertmanager, Grafana, Sentry and GitHub Actions webhooks — bearer / HMAC-verified, normalized into the common alert format and fed to the *same* ingestion pipeline; Integrations page with setup snippets, signed test, delivery log |
 | **Correlation** | Repeats join the open incident (`Alerts: 4`); a worse repeat raises severity; matching rules per service (open / record only / suppress); maintenance windows |
 | **Incident lifecycle** | `triggered → acknowledged → investigating → mitigated → resolved`, validated in the API *and* a Postgres trigger, row-locked against double clicks |
 | **Responders** | Exactly one Incident Commander (database-enforced), responders, read-only observers, hand-over |
@@ -183,6 +184,49 @@ curl -X POST http://localhost:4000/api/v1/alerts \
 otherwise. API keys (`ir_live_` + 192 random bits) are shown once and stored only as SHA-256, with
 rotation (grace period), instant revocation and throttled last-used timestamps. The same keys report
 **deployments** (`POST /deployments`) and **logs** (`POST /logs`) — evidence for the investigator.
+
+## Monitoring integrations
+
+Monitoring tools don't have to speak Fireline's API. Each provider posts its own webhook format to
+`POST /api/v1/integrations/{prometheus|grafana|sentry|github}/{integration id}`; an adapter verifies
+it and converts it into the common alert format, and every alert then goes through `ingestAlert()` —
+the function behind `POST /alerts`. One integration layer, no second way to create an incident.
+
+```
+Alertmanager  (Bearer secret)        ─┐                ┌─ service · title · description · severity ─┐
+Grafana       (HMAC timestamp:body)  ─┤ verify ─► parse ┤   source · deduplicationKey · metadata      ├─► ingestAlert()
+Sentry        (Sentry-Hook-Signature)─┤ (raw bytes)     └─ trigger / resolve · idempotency key        ┘   dedup, rules,
+GitHub Actions(X-Hub-Signature-256)  ─┘                                                                  incident, paging
+```
+
+| | Pages on | Resolves on | Deduplication key |
+| --- | --- | --- | --- |
+| **Prometheus Alertmanager** | each `firing` alert in a group | `resolved` (`send_resolved`) | `prometheus:<fingerprint>` |
+| **Grafana** | `firing` | `resolved` | `grafana:<fingerprint>` |
+| **Sentry** | new / regressed issue, issue-alert event, error, metric alert | issue resolved, metric resolved | `sentry:issue:<id>` — events of one issue group together |
+| **GitHub Actions** | failed / timed-out run on a watched branch | next green run | `github:<repo>:<workflow>:<branch>` |
+
+- **Authenticated before parsed**: bodies on this path are kept raw so signatures are checked over
+  the exact bytes; constant-time comparisons; bad signatures count toward the per-IP lock-out.
+  Malformed JSON → `400`, a disabled integration → `403`, Postgres down → `503` so the provider retries.
+- **Duplicates vs. redeliveries**: a repeat of the same alert groups into the open incident (normal
+  dedup); a *redelivery* of the same request (GitHub *Redeliver*, Sentry `Request-ID`) becomes an
+  `Idempotency-Key` and is replayed, recording nothing.
+- **Integrations page** (admins): connect a provider for a service, get the secret once with
+  ready-to-paste config (`alertmanager.yml`, Grafana contact point, Sentry internal integration,
+  GitHub webhook), *Send test* (a signed sample through verification and normalization, nothing
+  ingested), last delivery result and a 100-entry delivery log with each alert's decision and
+  incident, routing by the alert's own `service`, default severity, GitHub branch/workflow filters.
+
+![Integrations page](docs/screenshots/integrations.jpg)
+
+*Four providers connected to Checkout API: a signed test of the Alertmanager adapter, a rejected
+malformed Grafana request, Sentry events grouped into one incident, and GitHub's delivery log — the
+redelivered failure replayed onto INC-64 instead of being recorded twice.*
+
+`npm run integration:send -- github-workflow-failure --url … --secret …` posts a correctly signed
+sample from [scripts/integration-samples/](scripts/integration-samples). Full reference:
+[docs/integrations.md](docs/integrations.md).
 
 ## Deduplication strategy
 
@@ -466,7 +510,7 @@ file is stale: `npm run openapi`).
 
 ## Testing
 
-**367 tests**, most of them integration tests against a real Postgres and Redis (no mocks for the
+**412 tests**, most of them integration tests against a real Postgres and Redis (no mocks for the
 database) — strategy, coverage and what they found in [docs/testing.md](docs/testing.md).
 
 ```sh

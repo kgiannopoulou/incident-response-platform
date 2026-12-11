@@ -1,0 +1,21 @@
+{
+  "action": "triggered",
+  "installation": { "uuid": "7a485448-a9e2-4c85-8a3c-4f44175783c9" },
+  "data": {
+    "event": {
+      "event_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+      "issue_id": "1170820242",
+      "title": "TimeoutError: payment gateway did not respond within 5000ms",
+      "culprit": "checkout.payments.authorize",
+      "level": "fatal",
+      "environment": "production",
+      "release": "checkout-api@4.2.0",
+      "project": 1,
+      "web_url": "https://sentry.io/organizations/acme/issues/1170820242/events/a1b2c3d4e5f60718293a4b5c6d7e8f90/",
+      "issue_url": "https://sentry.io/api/0/issues/1170820242/",
+      "tags": [["environment", "production"], ["release", "checkout-api@4.2.0"]]
+    },
+    "triggered_rule": "Payment errors in production"
+  },
+  "actor": { "type": "application", "id": "sentry", "name": "Sentry" }
+}

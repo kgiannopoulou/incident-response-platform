@@ -1,0 +1,35 @@
+{
+  "version": "4",
+  "groupKey": "{}:{alertname=\"HighErrorRate\"}",
+  "truncatedAlerts": 0,
+  "status": "firing",
+  "receiver": "fireline",
+  "groupLabels": { "alertname": "HighErrorRate" },
+  "commonLabels": { "alertname": "HighErrorRate", "severity": "critical", "service": "checkout-api" },
+  "commonAnnotations": { "summary": "5xx rate above 5% for 5 minutes" },
+  "externalURL": "http://alertmanager:9093",
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": { "alertname": "HighErrorRate", "severity": "critical", "service": "checkout-api", "instance": "checkout-7d9f:8080", "job": "checkout" },
+      "annotations": {
+        "summary": "5xx rate above 5% for 5 minutes",
+        "description": "checkout-api is answering 7.2% of requests with a 5xx status.",
+        "runbook_url": "https://runbooks.example.com/checkout/high-error-rate"
+      },
+      "startsAt": "2026-12-11T09:12:00Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "generatorURL": "http://prometheus:9090/graph?g0.expr=job%3Acheckout_5xx%3Arate5m+%3E+0.05",
+      "fingerprint": "c5f0a1b2d3e4f567"
+    },
+    {
+      "status": "firing",
+      "labels": { "alertname": "HighLatency", "severity": "warning", "service": "auth-service", "instance": "auth-55c1:8080", "job": "auth" },
+      "annotations": { "summary": "p99 latency above 2s", "description": "auth-service p99 is 2.4s." },
+      "startsAt": "2026-12-11T09:13:30Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "generatorURL": "http://prometheus:9090/graph?g0.expr=histogram_quantile",
+      "fingerprint": "9a8b7c6d5e4f3a21"
+    }
+  ]
+}

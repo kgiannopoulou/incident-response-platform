@@ -1,0 +1,22 @@
+{
+  "action": "completed",
+  "workflow_run": {
+    "id": 9876543210,
+    "name": "Deploy",
+    "display_title": "Bump payment gateway client to 4.2",
+    "head_branch": "main",
+    "head_sha": "3f9a1c27e5d84b0c9a6f12e7d0b4c8a9e1f23456",
+    "run_number": 412,
+    "run_attempt": 1,
+    "event": "push",
+    "status": "completed",
+    "conclusion": "failure",
+    "workflow_id": 161335,
+    "html_url": "https://github.com/acme/checkout-api/actions/runs/9876543210",
+    "actor": { "login": "riley" },
+    "updated_at": "2026-12-11T09:30:12Z"
+  },
+  "workflow": { "id": 161335, "name": "Deploy", "path": ".github/workflows/deploy.yml" },
+  "repository": { "full_name": "acme/checkout-api", "name": "checkout-api", "default_branch": "main", "html_url": "https://github.com/acme/checkout-api" },
+  "sender": { "login": "riley" }
+}

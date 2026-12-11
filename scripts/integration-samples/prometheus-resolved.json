@@ -1,0 +1,22 @@
+{
+  "version": "4",
+  "groupKey": "{}:{alertname=\"HighErrorRate\"}",
+  "truncatedAlerts": 0,
+  "status": "resolved",
+  "receiver": "fireline",
+  "groupLabels": { "alertname": "HighErrorRate" },
+  "commonLabels": { "alertname": "HighErrorRate", "severity": "critical", "service": "checkout-api" },
+  "commonAnnotations": { "summary": "5xx rate above 5% for 5 minutes" },
+  "externalURL": "http://alertmanager:9093",
+  "alerts": [
+    {
+      "status": "resolved",
+      "labels": { "alertname": "HighErrorRate", "severity": "critical", "service": "checkout-api", "instance": "checkout-7d9f:8080", "job": "checkout" },
+      "annotations": { "summary": "5xx rate above 5% for 5 minutes" },
+      "startsAt": "2026-12-11T09:12:00Z",
+      "endsAt": "2026-12-11T09:41:00Z",
+      "generatorURL": "http://prometheus:9090/graph?g0.expr=job%3Acheckout_5xx%3Arate5m+%3E+0.05",
+      "fingerprint": "c5f0a1b2d3e4f567"
+    }
+  ]
+}
