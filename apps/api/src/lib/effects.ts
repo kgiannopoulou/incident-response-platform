@@ -2,6 +2,7 @@ import { withTransaction, type PoolClient } from "@irp/database";
 import {
   ackTimeoutJobId,
   aiDraftJobOptions,
+  chatJobOptions,
   investigationJobOptions,
   ackTimeoutJobOptions,
   deliverJobOptions,
@@ -35,6 +36,7 @@ export class Effects {
   private events: { organizationId: number; event: RealtimeEvent }[] = [];
   private notificationIds: number[] = [];
   private webhookDeliveryIds: number[] = [];
+  private chatNotificationIds: number[] = [];
   private escalations: { incidentId: number; name: string }[] = [];
   private ackTimeouts: { incidentId: number; at: Date }[] = [];
   private cancelledAckTimeouts: number[] = [];
@@ -51,6 +53,11 @@ export class Effects {
 
   deliverWebhooks(deliveryIds: number[]) {
     this.webhookDeliveryIds.push(...deliveryIds);
+  }
+
+  // Slack / Discord messages (outbox rows already saved).
+  deliverChat(chatNotificationIds: number[]) {
+    this.chatNotificationIds.push(...chatNotificationIds);
   }
 
   // "incident-created" for a brand-new incident (the worker pages step 1),
@@ -98,6 +105,9 @@ export class Effects {
     }
     for (const id of this.webhookDeliveryIds) {
       await deps.queues.webhooks.add("deliver-webhook", { deliveryId: id }, webhookJobOptions(id));
+    }
+    for (const id of this.chatNotificationIds) {
+      await deps.queues.chat.add("deliver-chat", { chatNotificationId: id }, chatJobOptions(id));
     }
     for (const { incidentId, name } of this.escalations) {
       await deps.queues.escalations.add(name, { incidentId }, escalateJobOptions());

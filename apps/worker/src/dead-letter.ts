@@ -18,6 +18,13 @@ async function organizationOf(ctx: WorkerContext, queue: WorkQueue, data: Record
     );
     return rows[0]?.organization_id ?? null;
   }
+  if (queue === "chat") {
+    const { rows } = await ctx.pool.query<{ organization_id: number }>(
+      `SELECT organization_id FROM chat_notifications WHERE id = $1`,
+      [data.chatNotificationId]
+    );
+    return rows[0]?.organization_id ?? null;
+  }
   if (queue === "investigations") {
     const { rows } = await ctx.pool.query<{ organization_id: number }>(
       `SELECT organization_id FROM incident_investigations WHERE id = $1`,

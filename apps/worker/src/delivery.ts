@@ -73,7 +73,7 @@ export const DELIVERY_LEASE_SECONDS = 60;
 // another worker holds a live lease (or the row is no longer queued).
 export async function claimLease(
   ctx: Pick<WorkerContext, "pool">,
-  table: "notifications" | "webhook_deliveries",
+  table: "notifications" | "webhook_deliveries" | "chat_notifications",
   id: number,
   seconds = DELIVERY_LEASE_SECONDS
 ) {

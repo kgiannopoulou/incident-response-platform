@@ -7,6 +7,7 @@ import {
   escalateJobOptions,
   QUEUES,
   webhookJobOptions,
+  chatJobOptions,
   WORKER_HEARTBEAT_PREFIX,
   type DeadLetterJob,
   type WorkerHeartbeat,
@@ -65,7 +66,7 @@ export function adminRouter(deps: Deps) {
   router.get("/queues", async (_req, res) => {
     const states = ["waiting", "active", "delayed", "failed", "completed", "paused"] as const;
     const queues = await redisCall(Promise.all(
-      [deps.queues.notifications, deps.queues.escalations, deps.queues.webhooks, deps.queues.aiDrafts, deps.queues.investigations, deps.queues.deadLetter].map(async (q) => ({
+      [deps.queues.notifications, deps.queues.escalations, deps.queues.webhooks, deps.queues.aiDrafts, deps.queues.investigations, deps.queues.chat, deps.queues.deadLetter].map(async (q) => ({
         name: q.name,
         counts: await q.getJobCounts(...states),
       }))
@@ -115,6 +116,15 @@ export function adminRouter(deps: Deps) {
       );
       if (!rowCount) throw new HttpError(409, "That webhook delivery is no longer failed");
       await deps.queues.webhooks.add("deliver-webhook", { deliveryId }, webhookJobOptions(deliveryId));
+    } else if (queue === QUEUES.chat) {
+      const chatNotificationId = Number(data.chatNotificationId);
+      const { rowCount } = await deps.pool.query(
+        `UPDATE chat_notifications SET status = 'queued', attempts = 0, last_error = NULL, error_code = NULL
+         WHERE id = $1 AND organization_id = $2 AND status = 'failed'`,
+        [chatNotificationId, orgId]
+      );
+      if (!rowCount) throw new HttpError(409, "That chat message is no longer failed");
+      await deps.queues.chat.add("deliver-chat", { chatNotificationId }, chatJobOptions(chatNotificationId));
     } else if (queue === QUEUES.investigations) {
       const investigationId = Number(data.investigationId);
       const { rowCount } = await deps.pool.query(

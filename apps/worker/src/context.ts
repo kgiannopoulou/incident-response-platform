@@ -3,6 +3,7 @@ import type { Queue } from "bullmq";
 import type { Redis } from "ioredis";
 import nodemailer from "nodemailer";
 import type { RealtimeEvent } from "@irp/shared";
+import type { ChatConfig } from "@irp/shared/chat-providers";
 import { publishRealtime } from "@irp/shared/realtime";
 import type { PostmortemDrafter } from "./ai-drafter";
 import type { Investigator } from "./investigator/investigators";
@@ -16,6 +17,9 @@ export type WorkerContext = {
   deadLetterQueue: Queue;
   aiDraftsQueue: Queue;
   investigationsQueue: Queue;
+  chatQueue: Queue;
+  // Slack / Discord (chatConfigFromEnv). Absent: chat messages fail as "not configured".
+  chat?: ChatConfig;
   email: EmailSender;
   // Writes AI postmortem drafts (Claude, or offline rules without a key).
   drafter: PostmortemDrafter;

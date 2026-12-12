@@ -1,8 +1,9 @@
-import { describePagedRecipients, pageNextEscalationStep, pagedMetadata, queueWebhookEvent, type PoolClient } from "@irp/database";
+import { describePagedRecipients, pageNextEscalationStep, pagedMetadata, queueChatEvent, queueWebhookEvent, type PoolClient } from "@irp/database";
 import {
   ackTimeoutMinutesFor,
   type AlertSeverity,
   assertTransition,
+  isSeverityIncrease,
   buildPostmortemDraft,
   deriveServiceStatus,
   incidentRef,
@@ -236,6 +237,7 @@ export async function createIncident(db: PoolClient, fx: Effects, input: NewInci
     severity: incident.severity,
   });
   fx.deliverWebhooks(await queueWebhookEvent(db, "incident.triggered", incident.id, { actor: input.actor?.name }));
+  fx.deliverChat(await queueChatEvent(db, "incident.triggered", incident.id, { actor: input.actor?.name }));
   // The HTTP request doesn't wait for anyone to be paged: the worker picks
   // this job up and pages step 1 (Postgres still records that it is due).
   if (incident.next_escalation_at) fx.escalate(incident.id, "incident-created");
@@ -307,6 +309,7 @@ export async function changeStatus(
   }
   if (to === "acknowledged" || to === "resolved") {
     fx.deliverWebhooks(await queueWebhookEvent(db, `incident.${to}`, updated.id, { actor: actor?.name }));
+    fx.deliverChat(await queueChatEvent(db, `incident.${to}`, updated.id, { actor: actor?.name }));
   }
 
   await recomputeServiceStatus(db, fx, updated.service_id);
@@ -354,6 +357,13 @@ export async function changeSeverity(
     entityId: incident.id,
     details: { from: incident.severity, to: severity, reason: reason ?? null },
   });
+  // Chat channels hear about it when it gets worse (a SEV3 becoming a SEV1),
+  // whether a person or a grouped alert raised it.
+  if (isSeverityIncrease(incident.severity, severity)) {
+    fx.deliverChat(
+      await queueChatEvent(db, "incident.severity_increased", incident.id, { actor: actor?.name, details: { from: incident.severity, to: severity } })
+    );
+  }
   changed(fx, updated, actor);
   return updated;
 }
@@ -382,6 +392,7 @@ export async function escalateNow(db: PoolClient, fx: Effects, incident: Inciden
   if (updated.next_escalation_at) fx.escalate(updated.id);
 
   fx.deliverWebhooks(await queueWebhookEvent(db, "incident.escalated", updated.id, { actor: actor?.name }));
+  fx.deliverChat(await queueChatEvent(db, "incident.escalated", updated.id, { actor: actor?.name, details: { level: paged.level } }));
 
   const names = describePagedRecipients(paged);
   await addTimeline(db, fx, updated, "INCIDENT_ESCALATED", `Escalated to level ${paged.level}: paged ${names}`, actor, {

@@ -32,6 +32,7 @@ beforeAll(async () => {
     deadLetterQueue: new Queue(QUEUES.deadLetter, { connection }),
     aiDraftsQueue: new Queue(QUEUES.aiDrafts, { connection }),
     investigationsQueue: new Queue(QUEUES.investigations, { connection }),
+    chatQueue: new Queue(QUEUES.chat, { connection }),
     drafter: rulesDrafter,
     investigator: rulesInvestigator,
     email: async () => ({ messageId: "<test>" }),

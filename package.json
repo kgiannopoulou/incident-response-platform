@@ -18,6 +18,7 @@
     "smoke": "node scripts/smoke-test.mjs",
     "loadtest": "node scripts/load-test.mjs",
     "integration:send": "node scripts/send-integration-sample.mjs",
+    "discord:commands": "node scripts/discord-register-commands.mjs",
     "openapi": "npm run openapi -w @irp/api",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "eslint && npm run lint -w @irp/web",

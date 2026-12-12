@@ -1,9 +1,10 @@
-import { describePagedRecipients, pageNextEscalationStep, pagedMetadata, queueWebhookEvent, withTransaction } from "@irp/database";
+import { describePagedRecipients, pageNextEscalationStep, pagedMetadata, queueChatEvent, queueWebhookEvent, withTransaction } from "@irp/database";
 import {
   deliverJobOptions,
   escalateJobOptions,
   INCIDENT_SEVERITY_LABEL,
   webhookJobOptions,
+  chatJobOptions,
   type IncidentSeverity,
   type IncidentStatus,
 } from "@irp/shared";
@@ -88,18 +89,22 @@ export async function handleAckTimeout(ctx: WorkerContext, incidentId: number) {
       [incident.organization_id, incidentId, JSON.stringify({ level: paged?.level ?? null, notified: paged?.recipients.length ?? 0 })]
     );
     const webhookIds = paged ? await queueWebhookEvent(db, "incident.escalated", incidentId) : [];
-    return { incident, paged, webhookIds };
+    const chatIds = paged ? await queueChatEvent(db, "incident.escalated", incidentId, { details: { level: paged.level } }) : [];
+    return { incident, paged, webhookIds, chatIds };
   });
 
   if (!outcome) return { timedOut: false, notifications: 0 };
 
   // After COMMIT: deliver pages and webhooks, keep the step schedule going.
-  const { incident, paged, webhookIds } = outcome;
+  const { incident, paged, webhookIds, chatIds } = outcome;
   for (const id of paged?.notificationIds ?? []) {
     await ctx.notificationsQueue.add("deliver", { notificationId: id }, deliverJobOptions(id));
   }
   for (const id of webhookIds) {
     await ctx.webhooksQueue.add("deliver-webhook", { deliveryId: id }, webhookJobOptions(id));
+  }
+  for (const id of chatIds) {
+    await ctx.chatQueue.add("deliver-chat", { chatNotificationId: id }, chatJobOptions(id));
   }
   if (paged?.nextEscalationAt) {
     await ctx.escalationsQueue.add("escalate", { incidentId }, escalateJobOptions(Math.max(0, paged.nextEscalationAt.getTime() - Date.now())));

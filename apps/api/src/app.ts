@@ -11,6 +11,8 @@ import { buildOpenApi } from "./openapi";
 import { adminRouter, liveWorkers } from "./routes/admin";
 import { alertsRouter } from "./routes/alerts";
 import { authRouter } from "./routes/auth";
+import { chatInteractionsRouter } from "./routes/chat";
+import { chatIntegrationsRouter } from "./routes/chat-integrations";
 import { demoRouter } from "./routes/demo";
 import { escalationPoliciesRouter } from "./routes/escalation-policies";
 import { incidentsRouter } from "./routes/incidents";
@@ -42,6 +44,8 @@ export function createApp(given: Deps) {
   // bodies are kept raw (and parsed after verification). Sentry events with
   // stack traces can be large, hence the higher limit.
   app.use("/api/v1/integrations", express.raw({ type: () => true, limit: "1mb" }));
+  // Slack / Discord interactions are signed over their exact bytes too.
+  app.use("/api/v1/chat", express.raw({ type: () => true, limit: "256kb" }));
   app.use(express.json({ limit: "256kb" }));
 
   // Liveness: the process is up and serving. Container orchestrators restart
@@ -89,6 +93,7 @@ export function createApp(given: Deps) {
   v1.use("/deployments", deploymentsRouter(deps)); // same: CI/CD reports with keys, the list uses sessions
   v1.use("/logs", logsRouter(deps));
   v1.use("/integrations", integrationReceiverRouter(deps)); // Prometheus, Grafana, Sentry, GitHub: provider secrets
+  v1.use("/chat", chatInteractionsRouter(deps)); // Slack / Discord button clicks: provider signatures
   v1.use(requireAuth(deps.jwtSecret));
   v1.use("/incidents/:number/postmortem", postmortemRouter(deps));
   v1.use("/incidents/:number/investigations", investigationsRouter(deps));
@@ -99,6 +104,7 @@ export function createApp(given: Deps) {
   v1.use("/services", servicesRouter(deps));
   v1.use("/escalation-policies", escalationPoliciesRouter(deps));
   v1.use("/on-call", onCallRouter(deps));
+  v1.use("/chat-integrations", chatIntegrationsRouter(deps));
   v1.use("/admin/integrations", requireAdmin, integrationsAdminRouter(deps));
   v1.use("/admin", requireAdmin, adminRouter(deps));
   v1.use("/webhooks", webhooksRouter(deps));

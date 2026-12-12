@@ -9,6 +9,7 @@
 //                                          ▼
 //                                     notifications: "deliver" { notificationId }   (email)
 //                                     webhooks: "deliver-webhook" { deliveryId }      (signed POST)
+//                                     chat: "deliver-chat" { chatNotificationId }      (Slack / Discord)
 //                                          │  5 attempts, exponential backoff
 //                                          ▼  still failing
 //                                     dead-letter: the job, its error and attempts — kept for
@@ -25,10 +26,11 @@ export const QUEUES = {
   deadLetter: "dead-letter",
   aiDrafts: "ai-drafts",
   investigations: "investigations",
+  chat: "chat",
 } as const;
 
 // Queues whose failed jobs are dead-lettered (everything except the DLQ itself).
-export const WORK_QUEUES = [QUEUES.notifications, QUEUES.escalations, QUEUES.webhooks, QUEUES.aiDrafts, QUEUES.investigations] as const;
+export const WORK_QUEUES = [QUEUES.notifications, QUEUES.escalations, QUEUES.webhooks, QUEUES.aiDrafts, QUEUES.investigations, QUEUES.chat] as const;
 export type WorkQueue = (typeof WORK_QUEUES)[number];
 
 export type DeliverNotificationJob = { notificationId: number };
@@ -36,6 +38,7 @@ export type EscalateIncidentJob = { incidentId: number };
 export type DeliverWebhookJob = { deliveryId: number };
 export type AiDraftJob = { draftId: number };
 export type InvestigateJob = { investigationId: number };
+export type DeliverChatJob = { chatNotificationId: number };
 
 // A job that used up every retry. Stored as the payload of a job in the
 // dead-letter queue (which no worker consumes), so the original data and
@@ -64,6 +67,9 @@ export const RETRY_POLICY: Record<WorkQueue, { attempts: number; backoff: { type
   "ai-drafts": { attempts: 3, backoff: { type: "exponential", delay: 15_000 } },
   // Same reasoning as AI drafts: the agent's model calls retry short blips themselves.
   investigations: { attempts: 3, backoff: { type: "exponential", delay: 15_000 } },
+  // Slack / Discord: 3 s → 48 s. Rate limits (429) are retried the same way;
+  // revoked credentials and missing permissions are not retried at all.
+  chat: { attempts: 5, backoff: { type: "exponential", delay: 3000 } },
 };
 
 // Backoff before retry number `attempt` (1-based), as BullMQ computes it.
@@ -139,4 +145,11 @@ export const investigationJobId = (investigationId: number) => `investigation-${
 
 export function investigationJobOptions(investigationId: number) {
   return { jobId: investigationJobId(investigationId), ...RETRY_POLICY.investigations, removeOnComplete: true, removeOnFail: true };
+}
+
+export const chatJobId = (chatNotificationId: number) => `chat-${chatNotificationId}`;
+
+// Same dedup and cleanup rules as page and webhook deliveries.
+export function chatJobOptions(chatNotificationId: number) {
+  return { jobId: chatJobId(chatNotificationId), ...RETRY_POLICY.chat, removeOnComplete: true, removeOnFail: true };
 }

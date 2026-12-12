@@ -14,7 +14,10 @@ export default function LoginPage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (state.status === "signed-in") router.replace("/");
+    if (state.status !== "signed-in") return;
+    // Only same-site paths ("/x", not "//evil.example" or "https://…").
+    const next = new URLSearchParams(window.location.search).get("next");
+    router.replace(next && /^\/(?![\/\\])/.test(next) ? next : "/");
   }, [state.status, router]);
 
   async function handleSubmit(e: FormEvent) {

@@ -1,4 +1,4 @@
-import { aiDraftJobOptions, deliverJobOptions, investigationJobOptions, webhookJobOptions } from "@irp/shared";
+import { aiDraftJobOptions, chatJobOptions, deliverJobOptions, investigationJobOptions, webhookJobOptions } from "@irp/shared";
 import type { WorkerContext } from "./context";
 import { handleAckTimeout } from "./ack-timeout";
 import { escalateIncident } from "./escalation";
@@ -66,6 +66,18 @@ export async function sweep(ctx: WorkerContext) {
   for (const { id } of stuckHooks) {
     await ctx.webhooksQueue.add("deliver-webhook", { deliveryId: id }, webhookJobOptions(id));
   }
+  // And Slack / Discord messages.
+  const { rows: stuckChat } = await ctx.pool.query<{ id: string }>(
+    `SELECT id FROM chat_notifications
+     WHERE status = 'queued' AND created_at < now() - interval '30 seconds'
+       AND (delivering_until IS NULL OR delivering_until < now())
+     ORDER BY id LIMIT 200`
+  );
+  for (const { id } of stuckChat) {
+    await ctx.chatQueue.add("deliver-chat", { chatNotificationId: Number(id) }, chatJobOptions(Number(id)));
+  }
+  // Chat interaction ids only need to outlive the providers' 5-minute replay window.
+  await ctx.pool.query(`DELETE FROM chat_interactions WHERE received_at < now() - interval '7 days'`);
   // AI drafts: re-enqueue queued ones whose job was lost; give up on ones a
   // worker started long ago and never finished (it died mid-request).
   const { rows: stuckDrafts } = await ctx.pool.query<{ id: number }>(
@@ -96,5 +108,5 @@ export async function sweep(ctx: WorkerContext) {
 
   // Idempotency keys of alert ingestion are only honoured for 24 hours.
   await ctx.pool.query(`DELETE FROM alert_idempotency_keys WHERE created_at < now() - interval '24 hours'`);
-  return { escalated, ackTimeouts, requeued: stuck.length + stuckHooks.length + stuckDrafts.length + stuckInvestigations.length };
+  return { escalated, ackTimeouts, requeued: stuck.length + stuckHooks.length + stuckChat.length + stuckDrafts.length + stuckInvestigations.length };
 }

@@ -96,4 +96,5 @@ export { runMigrations } from "./migrations";
 export * from "./escalation";
 export * from "./oncall";
 export * from "./webhooks";
+export * from "./chat";
 export * from "./ai-drafts";

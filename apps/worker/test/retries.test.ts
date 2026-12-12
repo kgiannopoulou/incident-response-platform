@@ -8,6 +8,7 @@ import { queueWebhookEvent, withTransaction } from "@irp/database";
 import { resetFixtures, setupTestDatabase, type Fixtures } from "@irp/database/testing";
 import {
   aiDraftJobOptions,
+  chatJobOptions,
   deliverJobOptions,
   QUEUES,
   RETRY_POLICY,
@@ -71,6 +72,7 @@ beforeAll(async () => {
     deadLetterQueue: new Queue(QUEUES.deadLetter, { connection }),
     aiDraftsQueue: new Queue(QUEUES.aiDrafts, { connection }),
     investigationsQueue: new Queue(QUEUES.investigations, { connection }),
+    chatQueue: new Queue(QUEUES.chat, { connection }),
     drafter: rulesDrafter,
     investigator: rulesInvestigator,
     email: scriptedEmail,
@@ -138,7 +140,8 @@ describe("worker retries", () => {
     expect(deliverJobOptions(1)).toMatchObject({ attempts: 5, backoff: { type: "exponential", delay: 2000 } });
     expect(webhookJobOptions(1)).toMatchObject({ attempts: 5, backoff: { type: "exponential", delay: 5000 } });
     expect(aiDraftJobOptions(1)).toMatchObject({ attempts: 3, backoff: { type: "exponential", delay: 15_000 } });
-    expect(Object.keys(RETRY_POLICY).sort()).toEqual(["ai-drafts", "escalations", "investigations", "notifications", "webhooks"]);
+    expect(chatJobOptions(1)).toMatchObject({ jobId: "chat-1", attempts: 5, backoff: { type: "exponential", delay: 3000 } });
+    expect(Object.keys(RETRY_POLICY).sort()).toEqual(["ai-drafts", "chat", "escalations", "investigations", "notifications", "webhooks"]);
   });
 
   it("page: attempt 1 → failure, attempt 2 → failure, attempt 3 → success", async () => {

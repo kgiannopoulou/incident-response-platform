@@ -16,6 +16,7 @@ const NAV = [
   { href: "/on-call", label: "On-call" },
   { href: "/escalation-policies", label: "Escalation" },
   { href: "/integrations", label: "Integrations", adminOnly: true },
+  { href: "/chat-integrations", label: "Chat" },
   { href: "/webhooks", label: "Webhooks", adminOnly: true },
   { href: "/audit", label: "Audit log", adminOnly: true },
   { href: "/system", label: "System", adminOnly: true },
@@ -38,7 +39,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
 
   useEffect(() => {
-    if (state.status === "signed-out" && pathname !== "/login") router.replace("/login");
+    // Remember where they were going (e.g. a chat account-link URL from Slack).
+    if (state.status === "signed-out" && pathname !== "/login") {
+      const next = pathname === "/" ? "" : `?next=${encodeURIComponent(pathname + window.location.search)}`;
+      router.replace(`/login${next}`);
+    }
   }, [state.status, pathname, router]);
 
   if (pathname === "/login") return <>{children}</>;

@@ -2,6 +2,7 @@ import { Queue } from "bullmq";
 import { Redis } from "ioredis";
 import { createPool } from "@irp/database";
 import { QUEUES } from "@irp/shared";
+import { chatConfigFromEnv } from "@irp/shared/chat-providers";
 import { logConnection } from "@irp/shared/connection-log";
 import { createApp } from "./app";
 import { env } from "./env";
@@ -23,6 +24,7 @@ const queues = {
   deadLetter: new Queue(QUEUES.deadLetter, { connection }),
   aiDrafts: new Queue(QUEUES.aiDrafts, { connection }),
   investigations: new Queue(QUEUES.investigations, { connection }),
+  chat: new Queue(QUEUES.chat, { connection }),
 };
 for (const queue of Object.values(queues)) logConnection(`queue:${queue.name}`, queue);
 const reader = redis.duplicate();
@@ -44,6 +46,7 @@ const app = createApp({
   trustProxy: env.trustProxy,
   floodGuardPerMinute: env.floodGuardPerMinute,
   demo: { enabled: env.demoEnabled },
+  chat: chatConfigFromEnv(),
 });
 
 const server = app.listen(env.port, () => {

@@ -1,6 +1,7 @@
 import type { Pool } from "pg";
 import type { Queue } from "bullmq";
 import type { Redis } from "ioredis";
+import type { ChatConfig } from "@irp/shared/chat-providers";
 import type { IngestionStats } from "./lib/ingestion-stats";
 import type { LoginThrottle, RateLimiter } from "./lib/rate-limit";
 import type { RealtimeHub } from "./lib/realtime";
@@ -10,7 +11,7 @@ import type { RealtimeHub } from "./lib/realtime";
 export type Deps = {
   pool: Pool;
   redis: Redis; // publisher connection
-  queues: { notifications: Queue; escalations: Queue; webhooks: Queue; deadLetter: Queue; aiDrafts: Queue; investigations: Queue };
+  queues: { notifications: Queue; escalations: Queue; webhooks: Queue; deadLetter: Queue; aiDrafts: Queue; investigations: Queue; chat: Queue };
   hub: RealtimeHub;
   rateLimiter: RateLimiter;
   loginThrottle: LoginThrottle;
@@ -28,4 +29,7 @@ export type Deps = {
   // "Simulate production incident" (routes/demo.ts). timeScale = ms per
   // scenario second; tests set 0 to play every step at once.
   demo?: { enabled: boolean; timeScale?: number };
+  // Slack / Discord apps (chatConfigFromEnv). Absent or unconfigured: the
+  // settings page shows how to configure them and the endpoints answer 404.
+  chat?: ChatConfig;
 };

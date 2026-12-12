@@ -1,6 +1,6 @@
 # Testing
 
-464 tests across five workspaces. Most of them are **integration tests against a real Postgres and
+512 tests across five workspaces. Most of them are **integration tests against a real Postgres and
 Redis**: a test database (`incidents_test`, created and migrated automatically) and separate Redis
 logical databases, so transactions, row locks, triggers, unique indexes and BullMQ behave exactly as
 in production. Nothing about the database is mocked.
@@ -16,9 +16,9 @@ npm test -w @irp/api -- business-rules      # one file
 
 | Workspace | Tests | Kind | Statements | Branches | Lines |
 | --- | ---: | --- | ---: | ---: | ---: |
-| `apps/api` | 251 | integration (HTTP via supertest, real DB/Redis) | 92% | 83% | 95% |
-| `apps/worker` | 62 | integration (real BullMQ workers, scripted model client) | 86% | 71% | 89% |
-| `packages/shared` | 121 | unit (pure domain logic, investigator engine) | 92% | 73% | 93% |
+| `apps/api` | 270 | integration (HTTP via supertest, real DB/Redis) | 92% | 81% | 95% |
+| `apps/worker` | 77 | integration (real BullMQ workers, scripted model client, fake chat providers) | 85% | 70% | 88% |
+| `packages/shared` | 135 | unit (pure domain logic, investigator engine, chat templates and signatures) | 87% | 72% | 88% |
 | `packages/alert-sdk` | 23 | unit (fake `fetch`, Web Crypto verifier) + end-to-end in `apps/api` | 83% | 80% | 87% |
 | `apps/simulator` | 7 | unit (scenario, CLI parsing, responder script) | 100% | 95% | 100% |
 
@@ -154,6 +154,23 @@ warning, prose instead of `submit_findings` gets one nudge and then fails, and r
 retries while transient errors are left to BullMQ. API side: deployment and log ingestion with API
 keys, dependencies (admin, same tenant, not self), one investigation in flight, posting a hypothesis
 as an attributed, unconfirmed note, and tenant isolation.
+
+## Slack and Discord — `packages/shared/test/chat.test.ts`, `apps/api/test/chat.test.ts`, `apps/worker/test/chat.test.ts`
+
+The providers are faked at the `fetch` boundary, so the tests check exactly what Fireline sends and
+how it reacts to each documented error code.
+
+| Scenario | Expected |
+| --- | --- |
+| Unsigned, wrongly signed or 10-minute-old interaction | `401`, incident unchanged |
+| The same interaction delivered twice | Second copy gets the stored answer; nothing changes |
+| Five concurrent *Acknowledge* clicks from two people | One `INCIDENT_ACKNOWLEDGED`, one `incident.acknowledged` audit row, one chat update; four "already acknowledged" answers |
+| Observer clicks *Acknowledge* | The responders rule from the web app: refused, incident still triggered |
+| Org B's incident number from Org A's workspace; Org B's member linking into Org A's workspace | "not found"; `403` |
+| Revoked Slack token / Discord bot lost *Send Messages* | Row failed after one attempt, integration *Needs reconnect*, later events skip it |
+| Expired Slack token (rotation) | Refreshed, re-encrypted, message sent; refusal → *Needs reconnect* |
+| 503 then 429 then 503 | Retried, row stays queued, failed on the last attempt, integration still healthy |
+| Reply ready before the card | Waits; posts a card itself on the last attempt if the card's row failed |
 
 ## Other suites
 

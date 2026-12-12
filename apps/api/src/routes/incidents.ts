@@ -19,6 +19,7 @@ import {
   lockIncident,
   type Actor,
 } from "../domain/incidents";
+import { acknowledgeIncident } from "../domain/incident-actions";
 import { assertCanAct, removeResponder, setResponderRole, type RoleActor } from "../domain/responders";
 import type { PoolClient } from "@irp/database";
 import { audit } from "../lib/audit";
@@ -188,12 +189,9 @@ export function incidentsRouter(deps: Deps) {
   });
 
   // Shorthand used by notification links: "I'm on it".
+  // Same command as the Slack / Discord "Acknowledge" button (incident-actions.ts).
   router.post("/:number/acknowledge", async (req, res) => {
-    const incident = await runTx(deps, async (db, fx) => {
-      const locked = await lockIncident(db, req.user!.organizationId, numberParam(req));
-      await assertCanAct(db, locked, req.user!);
-      return changeStatus(db, fx, locked, "acknowledged", actorOf(req));
-    });
+    const incident = await acknowledgeIncident(deps, req.user!, numberParam(req));
     res.json({ incident });
   });
 

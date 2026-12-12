@@ -2,8 +2,8 @@
 
 [![CI](https://github.com/kgiannopoulou/incident-response-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/kgiannopoulou/incident-response-platform/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/kgiannopoulou/incident-response-platform/actions/workflows/codeql.yml/badge.svg)](https://github.com/kgiannopoulou/incident-response-platform/actions/workflows/codeql.yml)
-![Tests](https://img.shields.io/badge/tests-464%20passing-brightgreen)
-[![Coverage](https://img.shields.io/badge/coverage-93%25%20lines-brightgreen)](docs/testing.md)
+![Tests](https://img.shields.io/badge/tests-512%20passing-brightgreen)
+[![Coverage](https://img.shields.io/badge/coverage-92%25%20lines-brightgreen)](docs/testing.md)
 [![Ingestion](https://img.shields.io/badge/ingestion-~340%20alerts%2Fs%20per%20API%20process-blue)](docs/benchmarks.md)
 [![OpenAPI](https://img.shields.io/badge/OpenAPI-3.1-6BA539)](docs/openapi.json)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6)
@@ -73,7 +73,7 @@ BullMQ, Next.js 16 / React 19, Tailwind 4, zod, Anthropic SDK, Vitest, Docker Co
 ## Contents
 
 [Architecture](#architecture) · [Features](#features) · [Incident lifecycle](#incident-lifecycle) ·
-[Alert ingestion](#alert-ingestion) · [Monitoring integrations](#monitoring-integrations) · [On-call](#on-call-scheduling) · [Deduplication](#deduplication-strategy) ·
+[Alert ingestion](#alert-ingestion) · [Monitoring integrations](#monitoring-integrations) · [On-call](#on-call-scheduling) · [Slack & Discord](#slack-and-discord) · [Deduplication](#deduplication-strategy) ·
 [Background jobs](#background-jobs) · [Real-time](#real-time-architecture) · [AI](#ai-used-carefully) ·
 [Database](#database-design) · [Security](#security) · [Failure handling](#failure-handling) ·
 [Performance](#performance-under-load) · [Running locally](#running-locally) · [API](#api-documentation) · [Testing](#testing) ·
@@ -86,6 +86,7 @@ BullMQ, Next.js 16 / React 19, Tailwind 4, zod, Anthropic SDK, Vitest, Docker Co
 | **Alert ingestion** | `POST /api/v1/alerts` with per-service API keys (hashed), four severities, deduplication keys, metadata, PagerDuty-style `resolve`, `Idempotency-Key`, per-key rate limits |
 | **Monitoring integrations** | Prometheus Alertmanager, Grafana, Sentry and GitHub Actions webhooks — bearer / HMAC-verified, normalized into the common alert format and fed to the *same* ingestion pipeline; Integrations page with setup snippets, signed test, delivery log |
 | **On-call scheduling** | Team schedules with rotations (N days/weeks, local handover time, time zone, layers) and overrides for holidays or sickness; escalation steps target "whoever is on call", resolved when the page goes out; dashboard with a calendar |
+| **Slack & Discord** | Incident cards in a channel with *Acknowledge*, *Assign to me*, *View details*, *Open in Fireline*; replies and live card updates for severity increases, escalations, acknowledgements and resolutions; Slack OAuth and Discord bot install, `/incident` command, encrypted credentials, signed + replay-proof interactions routed through the normal incident commands |
 | **Correlation** | Repeats join the open incident (`Alerts: 4`); a worse repeat raises severity; matching rules per service (open / record only / suppress); maintenance windows |
 | **Incident lifecycle** | `triggered → acknowledged → investigating → mitigated → resolved`, validated in the API *and* a Postgres trigger, row-locked against double clicks |
 | **Responders** | Exactly one Incident Commander (database-enforced), responders, read-only observers, hand-over |
@@ -257,6 +258,41 @@ to Platform's daily rotation in New York time, which the Platform escalation pol
 
 Full reference: [docs/on-call.md](docs/on-call.md).
 
+## Slack and Discord
+
+Responders get the alert where they already are, and can acknowledge it there.
+
+```
+incident event ─► chat_notifications (outbox, same transaction) ─► worker "chat" queue ─► Slack / Discord
+                                                                     retries · lease · dead letter
+button click ─► verify signature (≤ 5 min) ─► claim interaction id ─► workspace → org, chat user → member
+            ─► acknowledgeIncident() / assignIncidentToSelf()  ← the same commands as the HTTP API
+               role checks · state machine · row lock · timeline · audit
+```
+
+- **Install**: *Add to Slack* runs Slack's OAuth v2 flow; *Add bot to Discord* runs Discord's bot
+  authorization with the four permissions it needs. The OAuth state is signed, bound to the admin,
+  and single use. Tokens are stored AES-256-GCM-encrypted with a key that only exists in the environment.
+- **Messages**: the first message of an incident is a card with buttons. Later events (severity
+  increase, escalation, acknowledgement, resolution) reply under it and **edit the card** to the
+  current state, so *Acknowledge* disappears once someone has. Each message is saved as a row before
+  it is sent and reuses the webhook machinery: lease, retries with backoff, dead-letter queue, sweeper.
+- **Interactions**: Slack HMAC / Discord Ed25519 over the raw body, 5-minute window, interaction id
+  deduplicated, so a replay changes nothing. Five simultaneous *Acknowledge* clicks give one
+  acknowledgement, and everyone else is told it already happened. Chat users act as the Fireline
+  account they linked (via a private, 15-minute link), with that account's role.
+- **Failures**: a revoked or expired token, a kicked bot or a lost permission fails the message
+  without retrying and flags the workspace *Needs reconnect*. A deleted channel flags it *Channel
+  unavailable*. Outages and rate limits are retried.
+
+![Chat Integrations page](docs/screenshots/chat-integrations.jpg)
+
+*The Chat Integrations page with local demo data (no real Slack or Discord app was connected for
+this shot): a Slack workspace posting to #incidents with its message log, and a Discord server
+flagged* Needs reconnect *after the bot lost a permission.*
+
+Full reference, setup steps and failure table: [docs/chat-integrations.md](docs/chat-integrations.md).
+
 ## Deduplication strategy
 
 Four `checkout-errors` alerts are one incident with `Alerts: 4`, not four pages.
@@ -280,6 +316,7 @@ API ── save incident (COMMIT) ──► escalations: "incident-created" { in
                                        ▼
                                   notifications: "deliver" { notificationId }    email
                                   webhooks: "deliver-webhook" { deliveryId }       signed POST
+                                  chat: "deliver-chat" { chatNotificationId }       Slack / Discord
                                        │  retries with exponential backoff
                                        ▼  still failing → dead-letter queue (inspect / retry / discard)
 API ── "Generate AI draft" ──► ai-drafts        API ── "Investigate" ──► investigations
@@ -397,6 +434,7 @@ STRIDE per element with the mitigating code and the test that proves it, and acc
 | Organization isolation | Every query tenant-scoped, foreign ids are `404`; 36 routes tested with another tenant's ids |
 | Audit logs | Every change in the same transaction, sign-ins included; append-only hash-chained timeline |
 | Webhook signatures | HMAC-SHA256 with timestamp (replay window); constant-time verifier in the SDK |
+| Chat integrations | Slack signing secret / Discord Ed25519 verified over raw bytes, 5-minute window, interaction ids deduplicated; credentials AES-256-GCM-encrypted, never returned; actions only as a linked member, through the normal role checks |
 | SSRF | Webhook targets checked on the resolved address (DNS-rebinding safe), no redirects |
 | Secrets | Environment only; a real install refuses a weak `JWT_SECRET` |
 | Supply chain | `npm audit` job, CodeQL `security-extended`, Dependabot, non-root containers |
@@ -544,7 +582,7 @@ file is stale: `npm run openapi`).
 
 ## Testing
 
-**464 tests**, most of them integration tests against a real Postgres and Redis (no mocks for the
+**512 tests**, most of them integration tests against a real Postgres and Redis (no mocks for the
 database) — strategy, coverage and what they found in [docs/testing.md](docs/testing.md).
 
 ```sh
@@ -564,6 +602,8 @@ npm run loadtest            # alert storm + latency percentiles against a runnin
 | Notification attempt 1 → failure, 2 → failure, **3 → success** | Real BullMQ workers with production job options; all-fail → dead-lettered once |
 | **400 alerts at once for 20 problems** → 20 incidents, 400 attached, one page each, gapless numbers | Two services, shuffled, all concurrent; plus 200 retried deliveries with `Idempotency-Key` recorded once |
 | Escalation job delayed past a **handover** → pages the **new** on-call person | Worker runs the step "tomorrow" (faked clock); also an override added after the incident opened, overlapping overrides, empty rotations, DST and time-zone boundaries in the rotation maths |
+| **Repeated Slack clicks** → one acknowledgement | The same request replayed returns the stored answer; five concurrent clicks from two people → one state change, one audit row, one chat update |
+| Revoked / expired chat credentials, failed deliveries | Revoked token → no retries, *Needs reconnect*; expired token refreshed and re-encrypted; 503 / 429 retried then failed; a malformed request dead-lettered |
 | **Org A cannot read Org B incidents** | 36 id-addressed routes called by Org B's admin with Org A's ids → all `404`; lists clean; the investigator's tools return nothing across tenants |
 
 Also: outages (the app built against a Redis and a Postgres that are down; backends killed
@@ -643,6 +683,6 @@ were given.
 - An eval set for the drafter and investigator (resolved incidents with known root causes: is the
   right hypothesis ranked first? any invented facts?) before changing prompts, tools or models
 - More investigator evidence: traces, metrics queries, feature-flag changes, provider status pages
-- On-call schedules (rotations) as escalation targets; SMS / push / Slack channels and preferences
+- SMS / push channels and per-person contact preferences; Microsoft Teams next to Slack and Discord
 - Server-side session revocation, SSO and MFA; scoped API keys (trigger-only vs. resolve)
 - A customer-facing status page driven by service status

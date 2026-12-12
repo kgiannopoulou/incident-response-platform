@@ -9,7 +9,8 @@
     "./dedup": "./src/dedup.ts",
     "./crypto": "./src/crypto.ts",
     "./realtime": "./src/realtime.ts",
-    "./connection-log": "./src/connection-log.ts"
+    "./connection-log": "./src/connection-log.ts",
+    "./chat-providers": "./src/chat-providers.ts"
   },
   "scripts": {
     "typecheck": "tsc -p .",

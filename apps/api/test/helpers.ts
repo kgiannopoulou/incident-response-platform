@@ -28,6 +28,7 @@ export async function createTestContext() {
     deadLetter: new Queue(QUEUES.deadLetter, { connection }),
     aiDrafts: new Queue(QUEUES.aiDrafts, { connection }),
     investigations: new Queue(QUEUES.investigations, { connection }),
+    chat: new Queue(QUEUES.chat, { connection }),
   };
   const hub = new RealtimeHub(
     new Redis(redisUrl, { maxRetriesPerRequest: null }),
