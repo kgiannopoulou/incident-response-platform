@@ -27,6 +27,9 @@ export type WorkerContext = {
   investigator: Investigator;
   // Links in emails and webhook payloads point here.
   webOrigin: string;
+  // Signs the confirm / unsubscribe links in status page subscriber emails
+  // (JWT_SECRET, which the API verifies them with).
+  tokenSecret?: string;
   // Refuse webhook URLs that resolve to private / loopback addresses (SSRF
   // protection). Off in local development, where receivers run on localhost.
   blockPrivateWebhookTargets: boolean;
@@ -40,6 +43,8 @@ export type EmailMessage = {
   // Fixed per notification row (see pageMessageId), so a page re-sent after
   // a crash has the same Message-ID as the first copy.
   messageId?: string;
+  // List-Unsubscribe header (status page update emails).
+  listUnsubscribe?: string;
 };
 
 // How a page leaves the system. Returns the provider's message id.
@@ -56,8 +61,16 @@ export function createEmailSender(smtpUrl: string | undefined, from: string): Em
     };
   }
   const transport = nodemailer.createTransport(smtpUrl);
-  return async ({ to, subject, text, html, messageId }) => {
-    const info = await transport.sendMail({ from, to: { name: to.name, address: to.email }, subject, text, html, messageId });
+  return async ({ to, subject, text, html, messageId, listUnsubscribe }) => {
+    const info = await transport.sendMail({
+      from,
+      to: { name: to.name, address: to.email },
+      subject,
+      text,
+      html,
+      messageId,
+      ...(listUnsubscribe ? { list: { unsubscribe: listUnsubscribe } } : {}),
+    });
     return { messageId: info.messageId ?? null };
   };
 }

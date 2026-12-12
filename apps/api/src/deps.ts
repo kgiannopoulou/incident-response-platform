@@ -32,4 +32,6 @@ export type Deps = {
   // Slack / Discord apps (chatConfigFromEnv). Absent or unconfigured: the
   // settings page shows how to configure them and the endpoints answer 404.
   chat?: ChatConfig;
+  // Subscribe requests per client IP per 15 minutes on public status pages; default 10.
+  statusSubscribeLimit?: number;
 };

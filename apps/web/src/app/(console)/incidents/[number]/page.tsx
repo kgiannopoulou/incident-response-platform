@@ -9,6 +9,7 @@ import { IncidentHeader } from "@/components/incident/incident-header";
 import { IncidentTimeline } from "@/components/incident/incident-timeline";
 import { InvestigationPanel } from "@/components/incident/investigation-panel";
 import { RespondersCard } from "@/components/incident/responders-card";
+import { StatusPageCard } from "@/components/incident/status-page-card";
 import { Card, cx, Empty, ErrorState, Loading } from "@/components/ui";
 import { post } from "@/lib/api";
 import { useUser } from "@/lib/auth";
@@ -103,6 +104,8 @@ export default function IncidentPage() {
             act={act}
             run={run}
           />
+
+          <StatusPageCard number={number} canAct={!observing} />
 
           <Card title={`Paging${incident.escalation_policy_name ? ` · ${incident.escalation_policy_name}` : ""}`}>
             {notifications.length === 0 ? (

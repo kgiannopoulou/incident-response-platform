@@ -28,6 +28,9 @@ x-app-env: &app-env
   REDIS_URL: redis://redis:6379
   SMTP_URL: smtp://mailpit:1025
   WEB_ORIGIN: http://localhost:3000
+  # The web container renders public status pages on the server and reads the
+  # API by its service name (browsers still use NEXT_PUBLIC_API_URL).
+  API_INTERNAL_URL: http://api:4000
   # Dev convenience only: real deployments set a strong JWT_SECRET in .env
   # (the API refuses known placeholder secrets when DEMO_ENABLED=false).
   JWT_SECRET: ${JWT_SECRET:-docker-demo-secret-change-me-0123456789abcdef}

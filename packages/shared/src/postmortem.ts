@@ -116,6 +116,7 @@ const STORY_EVENTS = new Set([
   "STATUS_CHANGED",
   "SEVERITY_CHANGED",
   "NOTE_ADDED",
+  "STATUS_PAGE_UPDATED", // what customers were told, and when
   "ALERT_RESOLVED",
   "INCIDENT_RESOLVED",
 ]);

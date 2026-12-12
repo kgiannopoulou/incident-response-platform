@@ -9,3 +9,10 @@ body {
   color: #e4e4e7;
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
+
+/* Public status pages are light, whatever the console looks like. */
+body:has(.status-page) {
+  background: #f8fafc;
+  color: #18181b;
+  color-scheme: light;
+}

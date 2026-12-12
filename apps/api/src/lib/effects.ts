@@ -4,6 +4,8 @@ import {
   aiDraftJobOptions,
   chatJobOptions,
   investigationJobOptions,
+  STATUS_EMAIL_JOB,
+  statusEmailJobOptions,
   ackTimeoutJobOptions,
   deliverJobOptions,
   escalateJobOptions,
@@ -37,6 +39,7 @@ export class Effects {
   private notificationIds: number[] = [];
   private webhookDeliveryIds: number[] = [];
   private chatNotificationIds: number[] = [];
+  private statusEmailIds: number[] = [];
   private escalations: { incidentId: number; name: string }[] = [];
   private ackTimeouts: { incidentId: number; at: Date }[] = [];
   private cancelledAckTimeouts: number[] = [];
@@ -58,6 +61,11 @@ export class Effects {
   // Slack / Discord messages (outbox rows already saved).
   deliverChat(chatNotificationIds: number[]) {
     this.chatNotificationIds.push(...chatNotificationIds);
+  }
+
+  // Status page subscriber emails (outbox rows already saved).
+  deliverStatusEmails(statusEmailIds: number[]) {
+    this.statusEmailIds.push(...statusEmailIds);
   }
 
   // "incident-created" for a brand-new incident (the worker pages step 1),
@@ -108,6 +116,9 @@ export class Effects {
     }
     for (const id of this.chatNotificationIds) {
       await deps.queues.chat.add("deliver-chat", { chatNotificationId: id }, chatJobOptions(id));
+    }
+    for (const id of this.statusEmailIds) {
+      await deps.queues.notifications.add(STATUS_EMAIL_JOB, { statusEmailId: id }, statusEmailJobOptions(id));
     }
     for (const { incidentId, name } of this.escalations) {
       await deps.queues.escalations.add(name, { incidentId }, escalateJobOptions());

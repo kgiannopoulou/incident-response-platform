@@ -453,8 +453,11 @@ Two channels, for two audiences:
   Checkout API unavailable (Checkout API)`) plus text and HTML bodies with a link to the incident;
   the SMTP `Message-ID` is stored on the row. Without `SMTP_URL` the worker logs instead of sending.
   Docker compose runs **Mailpit** so every page is visible at http://localhost:8025.
-- Integrations such as Slack or Teams are deliberately *not* built in: they are a webhook receiver
-  away, and the delivery architecture (outbox, signing, retries, DLQ) is the part worth getting right.
+- **Slack / Discord** messages (`chat_notifications`, [chat-integrations.md](chat-integrations.md)) and
+  **status page subscriber emails** (`status_page_emails`, [status-pages.md](status-pages.md)) are
+  built on the same outbox: rows written in the transaction that caused them, delivered by the
+  worker with a lease, retries and the dead-letter queue, and re-driven by the sweeper. Subscriber
+  emails share the `notifications` queue under their own job name (`deliver-status-email`).
 
 ## Realtime updates
 

@@ -97,4 +97,5 @@ export * from "./escalation";
 export * from "./oncall";
 export * from "./webhooks";
 export * from "./chat";
+export * from "./status-pages";
 export * from "./ai-drafts";

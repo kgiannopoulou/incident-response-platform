@@ -39,6 +39,13 @@ async function organizationOf(ctx: WorkerContext, queue: WorkQueue, data: Record
     );
     return rows[0]?.organization_id ?? null;
   }
+  if (queue === "notifications" && data.statusEmailId !== undefined) {
+    const { rows } = await ctx.pool.query<{ organization_id: number }>(
+      `SELECT organization_id FROM status_page_emails WHERE id = $1`,
+      [data.statusEmailId]
+    );
+    return rows[0]?.organization_id ?? null;
+  }
   const { rows } =
     queue === "notifications"
       ? await ctx.pool.query<{ organization_id: number }>(

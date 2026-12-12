@@ -1,6 +1,6 @@
 # Testing
 
-512 tests across five workspaces. Most of them are **integration tests against a real Postgres and
+550 tests across five workspaces. Most of them are **integration tests against a real Postgres and
 Redis**: a test database (`incidents_test`, created and migrated automatically) and separate Redis
 logical databases, so transactions, row locks, triggers, unique indexes and BullMQ behave exactly as
 in production. Nothing about the database is mocked.
@@ -16,10 +16,10 @@ npm test -w @irp/api -- business-rules      # one file
 
 | Workspace | Tests | Kind | Statements | Branches | Lines |
 | --- | ---: | --- | ---: | ---: | ---: |
-| `apps/api` | 270 | integration (HTTP via supertest, real DB/Redis) | 92% | 81% | 95% |
-| `apps/worker` | 77 | integration (real BullMQ workers, scripted model client, fake chat providers) | 85% | 70% | 88% |
-| `packages/shared` | 135 | unit (pure domain logic, investigator engine, chat templates and signatures) | 87% | 72% | 88% |
-| `packages/alert-sdk` | 23 | unit (fake `fetch`, Web Crypto verifier) + end-to-end in `apps/api` | 83% | 80% | 87% |
+| `apps/api` | 287 | integration (HTTP via supertest, real DB/Redis) | 91% | 82% | 94% |
+| `apps/worker` | 86 | integration (real BullMQ workers, scripted model client, fake chat providers, captured email) | 85% | 71% | 89% |
+| `packages/shared` | 147 | unit (pure domain logic, investigator engine, chat templates and signatures, status page rules) | 87% | 73% | 88% |
+| `packages/alert-sdk` | 23 | unit (fake `fetch`, Web Crypto verifier) + end-to-end in `apps/api` | 85% | 81% | 87% |
 | `apps/simulator` | 7 | unit (scenario, CLI parsing, responder script) | 100% | 95% | 100% |
 
 Coverage excludes the process entry points (`apps/api/src/index.ts`, `apps/worker/src/index.ts`) and
@@ -171,6 +171,20 @@ how it reacts to each documented error code.
 | Expired Slack token (rotation) | Refreshed, re-encrypted, message sent; refusal → *Needs reconnect* |
 | 503 then 429 then 503 | Retried, row stays queued, failed on the last attempt, integration still healthy |
 | Reply ready before the card | Waits; posts a card itself on the last attempt if the card's row failed |
+
+## Public status pages — `packages/shared/test/status-page.test.ts`, `apps/api/test/status-pages.test.ts`, `apps/worker/test/status-pages.test.ts`
+
+| Scenario | Expected |
+| --- | --- |
+| Incident with a secret title, alert metadata, notes and responders, plus an unpublished incident; a post published about the first | No public endpoint contains any of 22 kinds of internal data (titles, numbers, names, emails, severities, internal service names and slugs, ids, internal statuses); the published text is there |
+| Unpublished page, another page's post id, malformed slug or id | `404`, the same as an unknown page |
+| Open SEV1 → acknowledged → mitigated → resolved, with automatic status | Major outage → major outage → degraded performance → operational; SEV2 partial, SEV4 nothing; automatic status off → unaffected |
+| Responder configures a page; Org B edits Org A's page, adds Org A's service, publishes Org A's incident | `403`; `404` for all three |
+| Observer of an incident publishes about it | `403`; the same rule as every incident command |
+| Maintenance window opens and closes | Worker moves it to *In progress* then *Completed* exactly once, posts an update and queues emails each time; a missed window goes straight to *Completed*, cancelled ones are left alone |
+| Subscribe twice, then a new incident | One confirmation, same answer both times; update emails only to confirmed subscribers; after unsubscribing none; a confirmation link issued before the unsubscribe is refused |
+| SMTP failing | Retried with the row still queued, `failed` on the last attempt, dead-lettered under the right organization |
+| SVG logo, or an SVG labelled as PNG; 70 KB PNG | `400`; the stored type comes from the bytes |
 
 ## Other suites
 

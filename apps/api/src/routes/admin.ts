@@ -1,6 +1,8 @@
 import { Router } from "express";
 import type { Job } from "bullmq";
 import {
+  STATUS_EMAIL_JOB,
+  statusEmailJobOptions,
   aiDraftJobOptions,
   investigationJobOptions,
   deliverJobOptions,
@@ -98,7 +100,17 @@ export function adminRouter(deps: Deps) {
     const job = await ownDeadLetter(req.params.id, orgId);
     const { queue, data } = job.data;
 
-    if (queue === QUEUES.notifications) {
+    if (queue === QUEUES.notifications && data.statusEmailId !== undefined) {
+      // A status page subscriber email (same queue as pages, own job name).
+      const statusEmailId = Number(data.statusEmailId);
+      const { rowCount } = await deps.pool.query(
+        `UPDATE status_page_emails SET status = 'queued', attempts = 0, last_error = NULL
+         WHERE id = $1 AND organization_id = $2 AND status = 'failed'`,
+        [statusEmailId, orgId]
+      );
+      if (!rowCount) throw new HttpError(409, "That status page email is no longer failed");
+      await deps.queues.notifications.add(STATUS_EMAIL_JOB, { statusEmailId }, statusEmailJobOptions(statusEmailId));
+    } else if (queue === QUEUES.notifications) {
       const notificationId = Number(data.notificationId);
       const { rowCount } = await deps.pool.query(
         `UPDATE notifications n SET status = 'queued', attempts = 0, last_error = NULL

@@ -19,6 +19,10 @@ function registeredRoutes() {
   for (const [, prefix, fn] of src("app.ts").matchAll(/v1\.use\("([^"]+)",\s*(?:requireAdmin,\s*)?(\w+)\(deps\)\)/g)) {
     mounts.set(fn, prefix === "/" ? "" : prefix);
   }
+  // Routers mounted on the app itself, outside /api/v1 (the public status API).
+  for (const [, prefix, fn] of src("app.ts").matchAll(/app\.use\("(\/api\/public)",\s*(\w+)\(deps\)\)/g)) {
+    mounts.set(fn, prefix);
+  }
   const routes: string[] = [];
   for (const file of readdirSync(fileURLToPath(new URL("../src/routes", import.meta.url)))) {
     let current: string | undefined;
@@ -38,7 +42,7 @@ function registeredRoutes() {
 
 describe("OpenAPI document", () => {
   it("documents exactly the routes the app registers", () => {
-    const documented = OPERATIONS.map((op) => `${op.method.toUpperCase()} ${op.path}`).sort();
+    const documented = OPERATIONS.map((op) => `${op.method.toUpperCase()} ${op.auth === "public" ? "/api/public" : ""}${op.path}`).sort();
     const registered = registeredRoutes();
     expect(registered.length).toBeGreaterThan(60);
     expect(documented).toEqual(registered);

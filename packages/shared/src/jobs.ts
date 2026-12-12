@@ -8,6 +8,7 @@
 //                                          │  + "ack-timeout" (delayed, cancelled on acknowledge)
 //                                          ▼
 //                                     notifications: "deliver" { notificationId }   (email)
+//                                                    "deliver-status-email" { statusEmailId } (status page subscribers)
 //                                     webhooks: "deliver-webhook" { deliveryId }      (signed POST)
 //                                     chat: "deliver-chat" { chatNotificationId }      (Slack / Discord)
 //                                          │  5 attempts, exponential backoff
@@ -39,6 +40,10 @@ export type DeliverWebhookJob = { deliveryId: number };
 export type AiDraftJob = { draftId: number };
 export type InvestigateJob = { investigationId: number };
 export type DeliverChatJob = { chatNotificationId: number };
+// Status page subscriber emails share the notifications queue (and its
+// retry policy and dead-lettering) under their own job name.
+export type DeliverStatusEmailJob = { statusEmailId: number };
+export const STATUS_EMAIL_JOB = "deliver-status-email";
 
 // A job that used up every retry. Stored as the payload of a job in the
 // dead-letter queue (which no worker consumes), so the original data and
@@ -152,4 +157,11 @@ export const chatJobId = (chatNotificationId: number) => `chat-${chatNotificatio
 // Same dedup and cleanup rules as page and webhook deliveries.
 export function chatJobOptions(chatNotificationId: number) {
   return { jobId: chatJobId(chatNotificationId), ...RETRY_POLICY.chat, removeOnComplete: true, removeOnFail: true };
+}
+
+export const statusEmailJobId = (statusEmailId: number) => `status-email-${statusEmailId}`;
+
+// Same queue, retries and cleanup rules as page emails.
+export function statusEmailJobOptions(statusEmailId: number) {
+  return { jobId: statusEmailJobId(statusEmailId), ...RETRY_POLICY.notifications, removeOnComplete: true, removeOnFail: true };
 }

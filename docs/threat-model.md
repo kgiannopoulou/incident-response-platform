@@ -53,6 +53,7 @@ scaled down to a SaaS application.
    monitoring tools ──► │ POST /api/v1/alerts      Bearer ir_live_… (API key)             │
    / SDK                │                                                                 │
    browsers ──────────► │ web app (Next.js) ──fetch, cookie──► API (Express)              │
+   anyone ────────────► │ /status/<slug> ──server-side fetch──► /api/public (no session)  │
                         └──────────────────────────────┬──────────────────────────────────┘
                                                        │ TB2: application ↔ data stores
                                  ┌─────────────────────┼─────────────────────┐
@@ -99,8 +100,10 @@ scaled down to a SaaS application.
 | I2 | **Credential disclosure from the database** | Keys, secrets | API keys stored as hashes only; passwords bcrypt; webhook secrets returned once and never listed; secrets come from environment variables, `.env` is git-ignored | `alert-api.test.ts` (plaintext key nowhere in the DB), `webhooks.test.ts` |
 | I8 | **Chat tokens leaking from the database or API** | Slack / Discord credentials | AES-256-GCM with `CHAT_CREDENTIALS_KEY` (environment only), the integration's public id as AAD (no swapping rows); never selected into API responses; revoked at the provider on disconnect | `chat.test.ts` (ciphertext in DB, no token in responses), shared crypto tests |
 | I9 | **Reaching another tenant's incidents through a shared chat workspace** | Multi-tenancy | One organization per workspace (`UNIQUE (provider, workspace_id)`); interactions look incidents up by number inside that organization only; links only count in the workspace's organization; Slack `response_url` limited to `https://hooks.slack.com` | `chat.test.ts` › organizations apart |
+| I10 | **Internal incident data reaching the public status page** — titles, notes, responder names, alert metadata, internal service names, or an incident nobody chose to publish | Status pages | Separate tables for public posts with their own customer-written title and text; public responses built from whitelisted fields (`toPublicPost`), never rows; services appear only if an admin added them, under a public name; automatic status shows a state, never details; unpublished pages and other pages' posts are `404`; update authors never returned | `status-pages.test.ts` › what the public can see (22 kinds of internal data checked on every public endpoint) |
+| I11 | **Subscriber list enumeration or abuse** — finding out who subscribes, signing someone up, flooding an inbox | Status page subscribers | Subscribe answers the same for every address; double opt-in; at most one confirmation per address per 10 minutes and 10 subscribe requests per IP per 15 minutes; HMAC-signed confirm / unsubscribe links (purpose-bound, page-bound) that act only on a click; subscriber emails visible to admins only | `status-pages.test.ts` › subscribers (api, worker) |
 | I3 | **Sensitive data sent to the LLM** | AI drafts | Redaction of API keys, bearer tokens, emails and IPs before the prompt; size caps; offline drafter when no key is configured | `ai-drafts.test.ts` |
-| I4 | **XSS** via alert titles/descriptions shown in the dashboard | Browsers | React escapes all rendered text, no `dangerouslySetInnerHTML`; CSP limits scripts to the app's origin and `connect-src` to the app + API, `frame-ancestors 'none'`; session cookie is httpOnly so a script can't steal it | header tests, code review |
+| I4 | **XSS** via alert titles/descriptions shown in the dashboard, or a status page logo / post | Browsers | React escapes all rendered text, no `dangerouslySetInnerHTML`; status page logos accepted only as PNG / JPEG / WebP by their bytes (no SVG), support links `https://` only, subscriber emails HTML-escaped with single-line subjects; CSP limits scripts to the app's origin and `connect-src` to the app + API, `frame-ancestors 'none'`; session cookie is httpOnly so a script can't steal it | header tests, code review |
 | I5 | **Clickjacking, MIME sniffing, caching of private pages** | Browsers | `X-Frame-Options`/`frame-ancestors`, `nosniff`, `Cache-Control: no-store` on API responses, strict referrer policy (helmet on the API, headers in `next.config.ts`) | `security.test.ts` › headers |
 | I6 | **SSRF via webhook URLs** — making the worker call `169.254.169.254` or internal admin APIs | Worker | `WEBHOOK_BLOCK_PRIVATE_NETWORKS` (default **on** in production): the address check runs in the HTTP client's DNS lookup on the IP actually connected to, so DNS rebinding doesn't bypass it; literal private IPs refused; redirects never followed; blocked deliveries fail without retries | `webhooks.test.ts` (literal IP and `localhost` resolution) |
 | D1 | **Alert flooding** — a buggy or hostile sender drowns responders (alert fatigue) or the database | Ingestion | Per-key token bucket (Redis, atomic Lua) with `Retry-After`; IP lock-out after repeated bad keys; deduplication collapses storms into one incident; 256 kB body limit | `alert-api.test.ts`, `business-rules.test.ts` |
@@ -126,6 +129,7 @@ scaled down to a SaaS application.
 | Secrets through environment variables | ✓ | `.env` (git-ignored) / container environment; weak `JWT_SECRET` refused outside demo mode |
 | Chat interaction verification | ✓ | Slack signing secret / Discord Ed25519, 5-minute window, interaction-id dedupe (`verifySlackSignature`, `verifyDiscordSignature`) |
 | Encrypted third-party credentials | ✓ | Slack / Discord tokens AES-256-GCM (`encryptCredentials`) |
+| Public status page isolation | ✓ | whitelisted public fields (`apps/api/src/lib/status-posts.ts`), unpublished = `404`, separate Next.js route tree without the session; leak test |
 | SSRF protection | ✓ | resolved-address check (DNS rebinding safe), no redirects, default on in production |
 | Security headers | ✓ | helmet (API), CSP and friends (web) |
 | Dependency and code scanning | ✓ | npm audit job, CodeQL, Dependabot |
@@ -148,6 +152,11 @@ scaled down to a SaaS application.
 - **Incident content is posted to Slack / Discord**, which are outside Fireline's control. The channel
   sees titles, severities, service and commander names; *View details* shows recent timeline entries
   privately to the linked member who asked. Alert descriptions and metadata aren't sent. Admins choose the channel.
+- **Automatic status reveals that something is wrong** before anyone wrote a public post (a SEV1
+  shows *Major outage* on its public services). That is the point of it, and it shows only the
+  state; pages that must say nothing until a person decides turn automatic status off.
+- **Status page subscriber addresses are stored in plaintext** (they're needed to send email).
+  Admins can see and remove them. Next: an export / erase flow for data-subject requests.
 - **CSP allows inline scripts** (Next.js hydration). Next: per-request nonces via middleware.
 - **Rate limiting fails open during a Redis outage** — deliberate: losing alerts or locking
   responders out mid-incident is worse than a few minutes without throttling.

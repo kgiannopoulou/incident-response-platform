@@ -23,6 +23,8 @@ import { onCallRouter } from "./routes/on-call";
 import { orgRouter } from "./routes/org";
 import { postmortemListRouter, postmortemRouter } from "./routes/postmortems";
 import { servicesRouter } from "./routes/services";
+import { statusPagesRouter } from "./routes/status-pages";
+import { publicStatusRouter } from "./routes/status-public";
 import { deploymentsRouter, logsRouter } from "./routes/telemetry";
 import { webhooksRouter } from "./routes/webhooks";
 
@@ -81,6 +83,9 @@ export function createApp(given: Deps) {
     });
   });
 
+  // Public status pages: no session, explicitly published data only.
+  app.use("/api/public", publicStatusRouter(deps));
+
   const v1 = express.Router();
   v1.use(floodGuard(deps.floodGuardPerMinute ?? 1200));
   v1.use(noStore);
@@ -105,6 +110,7 @@ export function createApp(given: Deps) {
   v1.use("/escalation-policies", escalationPoliciesRouter(deps));
   v1.use("/on-call", onCallRouter(deps));
   v1.use("/chat-integrations", chatIntegrationsRouter(deps));
+  v1.use("/status-pages", statusPagesRouter(deps));
   v1.use("/admin/integrations", requireAdmin, integrationsAdminRouter(deps));
   v1.use("/admin", requireAdmin, adminRouter(deps));
   v1.use("/webhooks", webhooksRouter(deps));

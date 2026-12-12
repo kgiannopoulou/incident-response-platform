@@ -69,6 +69,7 @@ const TIMELINE_ICON: Record<string, string> = {
   STATUS_CHANGED: "🔁",
   SEVERITY_CHANGED: "⚠️",
   NOTE_ADDED: "💬",
+  STATUS_PAGE_UPDATED: "📣",
   INCIDENT_RESOLVED: "✅",
 };
 

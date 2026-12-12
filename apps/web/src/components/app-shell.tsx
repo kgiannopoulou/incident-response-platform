@@ -17,6 +17,7 @@ const NAV = [
   { href: "/escalation-policies", label: "Escalation" },
   { href: "/integrations", label: "Integrations", adminOnly: true },
   { href: "/chat-integrations", label: "Chat" },
+  { href: "/status-pages", label: "Status pages" },
   { href: "/webhooks", label: "Webhooks", adminOnly: true },
   { href: "/audit", label: "Audit log", adminOnly: true },
   { href: "/system", label: "System", adminOnly: true },

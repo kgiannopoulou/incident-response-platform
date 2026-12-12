@@ -3,7 +3,7 @@ import { Redis } from "ioredis";
 import { createPool, isDatabaseUnavailable } from "@irp/database";
 import { chatConfigFromEnv } from "@irp/shared/chat-providers";
 import { logConnection } from "@irp/shared/connection-log";
-import { QUEUES, type InvestigateJob, type AiDraftJob, type DeliverNotificationJob, type DeliverWebhookJob, type DeliverChatJob, type EscalateIncidentJob } from "@irp/shared";
+import { QUEUES, STATUS_EMAIL_JOB, type DeliverStatusEmailJob, type InvestigateJob, type AiDraftJob, type DeliverNotificationJob, type DeliverWebhookJob, type DeliverChatJob, type EscalateIncidentJob } from "@irp/shared";
 import { handleAckTimeout } from "./ack-timeout";
 import { drafterFromEnv } from "./ai-drafter";
 import { generateAiDraft } from "./ai-drafts";
@@ -15,6 +15,7 @@ import { escalateIncident } from "./escalation";
 import { Heartbeat } from "./heartbeat";
 import { investigatorFromEnv } from "./investigator/investigators";
 import { runInvestigation } from "./investigator/run";
+import { deliverStatusEmail } from "./status-emails";
 import { sweep } from "./sweeper";
 import { deliverWebhook } from "./webhooks";
 
@@ -37,6 +38,7 @@ const ctx: WorkerContext = {
   investigator: investigatorFromEnv(),
   email: createEmailSender(process.env.SMTP_URL || undefined, process.env.EMAIL_FROM ?? "Fireline <pager@fireline.local>"),
   webOrigin: process.env.WEB_ORIGIN ?? "http://localhost:3000",
+  tokenSecret: process.env.JWT_SECRET || undefined,
   // On by default in production; .env.example turns it off for local receivers.
   blockPrivateWebhookTargets: process.env.WEBHOOK_BLOCK_PRIVATE_NETWORKS
     ? process.env.WEBHOOK_BLOCK_PRIVATE_NETWORKS === "true"
@@ -48,11 +50,13 @@ for (const queue of [ctx.notificationsQueue, ctx.escalationsQueue, ctx.webhooksQ
   logConnection(`queue:${queue.name}`, queue);
 }
 
-const notifications = new Worker<DeliverNotificationJob>(
+// Pages, and status page subscriber emails (their own job name).
+const notifications = new Worker<DeliverNotificationJob | DeliverStatusEmailJob>(
   QUEUES.notifications,
   async (job) => {
     const isFinalAttempt = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
-    return deliverNotification(ctx, job.data.notificationId, isFinalAttempt);
+    if (job.name === STATUS_EMAIL_JOB) return deliverStatusEmail(ctx, (job.data as DeliverStatusEmailJob).statusEmailId, isFinalAttempt);
+    return deliverNotification(ctx, (job.data as DeliverNotificationJob).notificationId, isFinalAttempt);
   },
   { connection, concurrency: 10 }
 );
@@ -111,8 +115,8 @@ const sweepTimer = setInterval(async () => {
   sweeping = true;
   try {
     const result = await sweep(ctx);
-    if (result.escalated || result.ackTimeouts || result.requeued) {
-      console.log(`[sweep] escalated ${result.escalated}, ack timeouts ${result.ackTimeouts}, requeued ${result.requeued}`);
+    if (result.escalated || result.ackTimeouts || result.requeued || result.maintenance) {
+      console.log(`[sweep] escalated ${result.escalated}, ack timeouts ${result.ackTimeouts}, requeued ${result.requeued}, maintenance ${result.maintenance}`);
     }
   } catch (err) {
     // Usually Postgres being unreachable; one line, not a stack trace every 10 s.

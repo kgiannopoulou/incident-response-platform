@@ -5,6 +5,16 @@ import {
   applyAiDraftSchema,
   chatLinkSchema,
   chatOAuthCallbackSchema,
+  createStatusPageSchema,
+  editPostSchema,
+  postUpdateSchema,
+  publishIncidentSchema,
+  scheduleMaintenanceSchema,
+  statusPageLogoSchema,
+  statusPageServicesSchema,
+  subscribeSchema,
+  subscriberTokenSchema,
+  updateStatusPageSchema,
   createApiKeySchema,
   updateChatIntegrationSchema,
   createIncidentSchema,
@@ -35,6 +45,7 @@ import { metricsQuerySchema } from "./routes/metrics";
 import { serviceRulesSchema } from "./routes/services";
 
 const onCallAtQuery = z.object({ at: z.iso.datetime({ offset: true }).optional() });
+const historyQuery = z.object({ before: z.iso.datetime({ offset: true }).optional() });
 const onCallTimelineQuery = z.object({ from: z.iso.datetime({ offset: true }).optional(), to: z.iso.datetime({ offset: true }).optional() });
 
 // OpenAPI 3.1 description of the HTTP API, served at GET /api/v1/openapi.json
@@ -45,7 +56,8 @@ const onCallTimelineQuery = z.object({ from: z.iso.datetime({ offset: true }).op
 // other direction: every route registered in app.ts is in this table, and the
 // committed file is current.
 
-type Auth = "none" | "apiKey" | "provider" | "session" | "admin";
+// "public": no credentials, served under /api/public (status pages).
+type Auth = "none" | "public" | "apiKey" | "provider" | "session" | "admin";
 type Operation = {
   method: "get" | "post" | "put" | "patch" | "delete";
   path: string; // Express syntax, relative to the server URL: /alerts/:id
@@ -57,6 +69,9 @@ type Operation = {
   status?: number; // success status, default 200
   response?: string; // a named schema in components
 };
+
+// Public status page routes live outside /api/v1.
+export const PUBLIC_SERVER = "http://localhost:4000/api/public";
 
 const I = "/incidents/:number";
 const PM = `${I}/postmortem`;
@@ -165,6 +180,31 @@ export const OPERATIONS: Operation[] = [
   { method: "post", path: "/chat-integrations/links", tag: "Chat", summary: "Link my chat account (token from the private link Fireline sent in chat)", auth: "session", body: chatLinkSchema, status: 201 },
   { method: "delete", path: "/chat-integrations/links/:id", tag: "Chat", summary: "Unlink one of my chat accounts", auth: "session", status: 204 },
 
+  { method: "get", path: "/status-pages", tag: "Status pages", summary: "Status pages of the organization", auth: "session" },
+  { method: "post", path: "/status-pages", tag: "Status pages", summary: "Create a status page (starts unpublished)", auth: "admin", body: createStatusPageSchema, status: 201 },
+  { method: "get", path: "/status-pages/for-incident/:number", tag: "Status pages", summary: "Pages an incident can be published on, and its posts on them", auth: "session" },
+  { method: "get", path: "/status-pages/:id", tag: "Status pages", summary: "A page with its public services, posts and subscriber counts", auth: "session" },
+  { method: "patch", path: "/status-pages/:id", tag: "Status pages", summary: "Name, URL slug, description, support link, published, automatic status, subscriptions", auth: "admin", body: updateStatusPageSchema },
+  { method: "put", path: "/status-pages/:id/logo", tag: "Status pages", summary: "Upload the logo (PNG / JPEG / WebP data URL, at most 64 KB)", auth: "admin", body: statusPageLogoSchema },
+  { method: "delete", path: "/status-pages/:id/logo", tag: "Status pages", summary: "Remove the logo", auth: "admin", status: 204 },
+  { method: "put", path: "/status-pages/:id/services", tag: "Status pages", summary: "Replace the public services: which, public names, order", auth: "admin", body: statusPageServicesSchema },
+  { method: "delete", path: "/status-pages/:id", tag: "Status pages", summary: "Delete a page with its posts and subscribers", auth: "admin", status: 204 },
+  { method: "get", path: "/status-pages/:id/subscribers", tag: "Status pages", summary: "Email subscribers and their state", auth: "admin" },
+  { method: "delete", path: "/status-pages/:id/subscribers/:subscriberId", tag: "Status pages", summary: "Remove a subscriber", auth: "admin", status: 204 },
+  { method: "post", path: "/status-pages/:id/incidents", tag: "Status pages", summary: "Publish a public incident (optionally linked to an internal one)", auth: "session", body: publishIncidentSchema, status: 201 },
+  { method: "post", path: "/status-pages/:id/maintenance", tag: "Status pages", summary: "Announce a maintenance window", auth: "session", body: scheduleMaintenanceSchema, status: 201 },
+  { method: "post", path: "/status-pages/:id/posts/:postId/updates", tag: "Status pages", summary: "Post an update (Investigating, Identified, Monitoring, Resolved / maintenance states)", auth: "session", body: postUpdateSchema, status: 201 },
+  { method: "patch", path: "/status-pages/:id/posts/:postId", tag: "Status pages", summary: "Edit a post's public title or affected services", auth: "session", body: editPostSchema },
+  { method: "delete", path: "/status-pages/:id/posts/:postId", tag: "Status pages", summary: "Take a post off the public page", auth: "admin", status: 204 },
+
+  { method: "get", path: "/status/:slug", tag: "Public status", summary: "Current state: services, active incidents, maintenance (published pages only)", auth: "public" },
+  { method: "get", path: "/status/:slug/incidents", tag: "Public status", summary: "Active, upcoming and recently resolved posts", auth: "public" },
+  { method: "get", path: "/status/:slug/incidents/:id", tag: "Public status", summary: "One post with all its updates", auth: "public" },
+  { method: "get", path: "/status/:slug/history", tag: "Public status", summary: "Finished posts by month and 90-day bars per service (paged with ?before=)", auth: "public", query: historyQuery },
+  { method: "post", path: "/status/:slug/subscribe", tag: "Public status", summary: "Subscribe to email updates (sends a confirmation link)", auth: "public", body: subscribeSchema, status: 202 },
+  { method: "post", path: "/status/:slug/subscribers/confirm", tag: "Public status", summary: "Confirm a subscription with the emailed token", auth: "public", body: subscriberTokenSchema },
+  { method: "post", path: "/status/:slug/subscribers/unsubscribe", tag: "Public status", summary: "Unsubscribe with the emailed token", auth: "public", body: subscriberTokenSchema },
+
   { method: "get", path: "/admin/queues", tag: "Operations", summary: "Job counts per queue and live workers", auth: "admin" },
   { method: "get", path: "/admin/ingestion", tag: "Operations", summary: "Alert ingestion throughput and latency percentiles (this API process)", auth: "admin", response: "IngestionStats" },
   { method: "get", path: "/admin/dead-letter", tag: "Operations", summary: "Jobs that used up their retries", auth: "admin" },
@@ -181,6 +221,7 @@ export const OPERATIONS: Operation[] = [
 
 const SECURITY: Record<Auth, Record<string, string[]>[] | undefined> = {
   none: [],
+  public: [],
   apiKey: [{ apiKey: [] }],
   provider: [{ providerSecret: [] }],
   session: [{ sessionCookie: [] }, { sessionToken: [] }],
@@ -189,6 +230,7 @@ const SECURITY: Record<Auth, Record<string, string[]>[] | undefined> = {
 
 const ERROR_STATUSES: Record<Auth, number[]> = {
   none: [400],
+  public: [400, 404, 429],
   apiKey: [400, 401, 403, 413, 429, 503],
   provider: [400, 401, 403, 404, 413, 429, 503],
   session: [400, 401, 404, 409],
@@ -238,7 +280,7 @@ export function buildOpenApi() {
             },
     };
     for (const status of ERROR_STATUSES[op.auth]) {
-      if (status === 401 && op.auth === "none") continue;
+      if (status === 401 && (op.auth === "none" || op.auth === "public")) continue;
       responses[status] = { $ref: `#/components/responses/E${status}` };
     }
     (paths[toOpenApiPath(op.path)] ??= {})[op.method] = {
@@ -247,6 +289,9 @@ export function buildOpenApi() {
       operationId: operationId(op),
       security: SECURITY[op.auth],
       ...(op.auth === "admin" ? { description: "Requires the admin role." } : {}),
+      ...(op.auth === "public"
+        ? { description: "Public: no credentials. Returns only what was explicitly published on the page.", servers: [{ url: PUBLIC_SERVER, description: "Public status API" }] }
+        : {}),
       ...(parameters.length ? { parameters } : {}),
       ...(op.body ? { requestBody: { required: true, content: { "application/json": { schema: jsonSchema(op.body) } } } } : {}),
       responses,

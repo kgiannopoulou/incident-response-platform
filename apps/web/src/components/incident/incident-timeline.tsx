@@ -31,6 +31,7 @@ const ICON: Record<string, string> = {
   INCIDENT_RESOLVED: "🟢",
   INCIDENT_REOPENED: "♻️", // historical events only
   POSTMORTEM_GENERATED: "📄",
+  STATUS_PAGE_UPDATED: "📣",
 };
 
 const STATUS_ICON: Record<string, string> = {

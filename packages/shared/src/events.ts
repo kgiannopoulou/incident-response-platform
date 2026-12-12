@@ -26,6 +26,7 @@ export type RealtimeEvent =
   | ({ type: "incident.updated" } & IncidentHint)
   | { type: "timeline.added"; incidentId: number }
   | { type: "service.updated"; serviceId: number }
+  | { type: "status_page.updated"; statusPageId: number }
   | { type: "alert.received"; alertId: number; serviceId: number }
   // A dashboard-started simulation advanced (see demo.ts).
   | { type: "demo.progress"; runId: string; step: number; total: number; label: string; done: boolean }

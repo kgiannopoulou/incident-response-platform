@@ -89,5 +89,6 @@ export const TIMELINE_EVENT_TYPES = [
   "INCIDENT_RESOLVED",
   "POSTMORTEM_GENERATED",
   "POSTMORTEM_PUBLISHED",
+  "STATUS_PAGE_UPDATED", // a public status page post about this incident was published or updated
 ] as const;
 export type TimelineEventType = (typeof TIMELINE_EVENT_TYPES)[number];

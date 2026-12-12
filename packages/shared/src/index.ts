@@ -16,3 +16,4 @@ export * from "./investigation";
 export * from "./integrations";
 export * from "./oncall";
 export * from "./chat";
+export * from "./status-page";

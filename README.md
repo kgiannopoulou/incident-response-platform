@@ -2,8 +2,8 @@
 
 [![CI](https://github.com/kgiannopoulou/incident-response-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/kgiannopoulou/incident-response-platform/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/kgiannopoulou/incident-response-platform/actions/workflows/codeql.yml/badge.svg)](https://github.com/kgiannopoulou/incident-response-platform/actions/workflows/codeql.yml)
-![Tests](https://img.shields.io/badge/tests-512%20passing-brightgreen)
-[![Coverage](https://img.shields.io/badge/coverage-92%25%20lines-brightgreen)](docs/testing.md)
+![Tests](https://img.shields.io/badge/tests-550%20passing-brightgreen)
+[![Coverage](https://img.shields.io/badge/coverage-91%25%20lines-brightgreen)](docs/testing.md)
 [![Ingestion](https://img.shields.io/badge/ingestion-~340%20alerts%2Fs%20per%20API%20process-blue)](docs/benchmarks.md)
 [![OpenAPI](https://img.shields.io/badge/OpenAPI-3.1-6BA539)](docs/openapi.json)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6)
@@ -73,7 +73,7 @@ BullMQ, Next.js 16 / React 19, Tailwind 4, zod, Anthropic SDK, Vitest, Docker Co
 ## Contents
 
 [Architecture](#architecture) · [Features](#features) · [Incident lifecycle](#incident-lifecycle) ·
-[Alert ingestion](#alert-ingestion) · [Monitoring integrations](#monitoring-integrations) · [On-call](#on-call-scheduling) · [Slack & Discord](#slack-and-discord) · [Deduplication](#deduplication-strategy) ·
+[Alert ingestion](#alert-ingestion) · [Monitoring integrations](#monitoring-integrations) · [On-call](#on-call-scheduling) · [Slack & Discord](#slack-and-discord) · [Status pages](#public-status-pages) · [Deduplication](#deduplication-strategy) ·
 [Background jobs](#background-jobs) · [Real-time](#real-time-architecture) · [AI](#ai-used-carefully) ·
 [Database](#database-design) · [Security](#security) · [Failure handling](#failure-handling) ·
 [Performance](#performance-under-load) · [Running locally](#running-locally) · [API](#api-documentation) · [Testing](#testing) ·
@@ -87,6 +87,7 @@ BullMQ, Next.js 16 / React 19, Tailwind 4, zod, Anthropic SDK, Vitest, Docker Co
 | **Monitoring integrations** | Prometheus Alertmanager, Grafana, Sentry and GitHub Actions webhooks — bearer / HMAC-verified, normalized into the common alert format and fed to the *same* ingestion pipeline; Integrations page with setup snippets, signed test, delivery log |
 | **On-call scheduling** | Team schedules with rotations (N days/weeks, local handover time, time zone, layers) and overrides for holidays or sickness; escalation steps target "whoever is on call", resolved when the page goes out; dashboard with a calendar |
 | **Slack & Discord** | Incident cards in a channel with *Acknowledge*, *Assign to me*, *View details*, *Open in Fireline*; replies and live card updates for severity increases, escalations, acknowledgements and resolutions; Slack OAuth and Discord bot install, `/incident` command, encrypted credentials, signed + replay-proof interactions routed through the normal incident commands |
+| **Status pages** | A public `/status/<slug>` page per audience: chosen services under public names, five service states, customer-written incident posts with *Investigating → Identified → Monitoring → Resolved* updates, scheduled maintenance that starts and ends itself, 90-day history, email subscriptions (double opt-in) — nothing internal unless it was explicitly published |
 | **Correlation** | Repeats join the open incident (`Alerts: 4`); a worse repeat raises severity; matching rules per service (open / record only / suppress); maintenance windows |
 | **Incident lifecycle** | `triggered → acknowledged → investigating → mitigated → resolved`, validated in the API *and* a Postgres trigger, row-locked against double clicks |
 | **Responders** | Exactly one Incident Commander (database-enforced), responders, read-only observers, hand-over |
@@ -293,6 +294,53 @@ flagged* Needs reconnect *after the bot lost a permission.*
 
 Full reference, setup steps and failure table: [docs/chat-integrations.md](docs/chat-integrations.md).
 
+## Public status pages
+
+A status page is the customer-facing view, not the incident dashboard with fewer columns. It is a
+separate set of tables, a separate public API and a separate Next.js route tree. Customers see only
+what someone chose to publish.
+
+```
+admin ─► page: slug · name · logo · description · published?        GET  /api/public/status/:slug
+         public services: which ones, public names, order             GET  /api/public/status/:slug/incidents
+responder ─► incident post (own title, impact, services) + updates    GET  /api/public/status/:slug/history
+             maintenance window (start / end, services)               POST /api/public/status/:slug/subscribe
+                │                                                        ▲ whitelisted fields only
+                ├─► internal timeline + audit log                        │
+                └─► subscriber emails (outbox → worker → retries / DLQ)  /status/<slug> (no login)
+```
+
+- **Service states**: *Operational*, *Degraded performance*, *Partial outage*, *Major outage* and
+  *Under maintenance*. They come from published incidents and running maintenance windows and,
+  with automatic status on, from open incidents: SEV1 → major outage, SEV2 → partial, SEV3 →
+  degraded, at most degraded once mitigated. Automatic status shows the state only. The incident's
+  title, number, notes, responders and alerts never appear.
+- **Publishing**: from the incident page or the page editor, responders write a public title and
+  impact, then post *Investigating → Identified → Monitoring → Resolved* updates. Each one is
+  written to the incident's timeline and the audit log. Observers of an incident can't publish about
+  it. Maintenance windows move to *In progress* and *Completed* on schedule (worker), with an
+  update each time.
+- **Subscribers**: double opt-in by email. Subscribing answers the same for every address, and is
+  limited per address and per IP. Confirm and unsubscribe links carry HMAC-signed tokens and only
+  act on a button click. Emails reuse the page-email queue, leases, retries and dead-letter queue.
+- **Leak test**: an incident with a secret title, alert metadata, notes and responders, plus an
+  unpublished incident. Every public endpoint is checked for 22 kinds of internal data (titles,
+  numbers, names, emails, severities, internal service names, ids…) after a post about the incident
+  is published.
+
+![Public status page](docs/screenshots/status-page.jpg)
+
+*A public status page with local demo data: a published partial outage on checkout with two updates,
+tomorrow's maintenance window, and 90-day bars whose earlier incidents were inserted for the shot.
+The page and posts were created through the API, and the demo data was deleted afterwards.*
+
+![Status page editor](docs/screenshots/status-page-admin.jpg)
+
+*The same page in the console: open posts with* Post update*, public services under their public
+names (internal names on the left stay internal), and page settings.*
+
+Full reference: [docs/status-pages.md](docs/status-pages.md).
+
 ## Deduplication strategy
 
 Four `checkout-errors` alerts are one incident with `Alerts: 4`, not four pages.
@@ -317,6 +365,7 @@ API ── save incident (COMMIT) ──► escalations: "incident-created" { in
                                   notifications: "deliver" { notificationId }    email
                                   webhooks: "deliver-webhook" { deliveryId }       signed POST
                                   chat: "deliver-chat" { chatNotificationId }       Slack / Discord
+                                  notifications: "deliver-status-email" { statusEmailId }  status page subscribers
                                        │  retries with exponential backoff
                                        ▼  still failing → dead-letter queue (inspect / retry / discard)
 API ── "Generate AI draft" ──► ai-drafts        API ── "Investigate" ──► investigations
@@ -435,6 +484,7 @@ STRIDE per element with the mitigating code and the test that proves it, and acc
 | Audit logs | Every change in the same transaction, sign-ins included; append-only hash-chained timeline |
 | Webhook signatures | HMAC-SHA256 with timestamp (replay window); constant-time verifier in the SDK |
 | Chat integrations | Slack signing secret / Discord Ed25519 verified over raw bytes, 5-minute window, interaction ids deduplicated; credentials AES-256-GCM-encrypted, never returned; actions only as a linked member, through the normal role checks |
+| Status pages | Public API built from whitelisted fields, unpublished pages `404`; raster-only logos checked by magic bytes; double opt-in with HMAC-signed links, no address enumeration, per-IP limits; leak test over every public endpoint |
 | SSRF | Webhook targets checked on the resolved address (DNS-rebinding safe), no redirects |
 | Secrets | Environment only; a real install refuses a weak `JWT_SECRET` |
 | Supply chain | `npm audit` job, CodeQL `security-extended`, Dependabot, non-root containers |
@@ -582,7 +632,7 @@ file is stale: `npm run openapi`).
 
 ## Testing
 
-**512 tests**, most of them integration tests against a real Postgres and Redis (no mocks for the
+**550 tests**, most of them integration tests against a real Postgres and Redis (no mocks for the
 database) — strategy, coverage and what they found in [docs/testing.md](docs/testing.md).
 
 ```sh
@@ -604,6 +654,7 @@ npm run loadtest            # alert storm + latency percentiles against a runnin
 | Escalation job delayed past a **handover** → pages the **new** on-call person | Worker runs the step "tomorrow" (faked clock); also an override added after the incident opened, overlapping overrides, empty rotations, DST and time-zone boundaries in the rotation maths |
 | **Repeated Slack clicks** → one acknowledgement | The same request replayed returns the stored answer; five concurrent clicks from two people → one state change, one audit row, one chat update |
 | Revoked / expired chat credentials, failed deliveries | Revoked token → no retries, *Needs reconnect*; expired token refreshed and re-encrypted; 503 / 429 retried then failed; a malformed request dead-lettered |
+| **Private incidents never appear publicly** | Secret incident title, notes, alert metadata, responders and an unpublished incident → every public endpoint checked for 22 kinds of internal data; unpublished pages and other pages' posts `404` |
 | **Org A cannot read Org B incidents** | 36 id-addressed routes called by Org B's admin with Org A's ids → all `404`; lists clean; the investigator's tools return nothing across tenants |
 
 Also: outages (the app built against a Redis and a Postgres that are down; backends killed
@@ -685,4 +736,4 @@ were given.
 - More investigator evidence: traces, metrics queries, feature-flag changes, provider status pages
 - SMS / push channels and per-person contact preferences; Microsoft Teams next to Slack and Discord
 - Server-side session revocation, SSO and MFA; scoped API keys (trigger-only vs. resolve)
-- A customer-facing status page driven by service status
+- Status page components grouped by product area, custom domains, and SMS / webhook subscribers

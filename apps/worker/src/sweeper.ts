@@ -1,7 +1,8 @@
-import { aiDraftJobOptions, chatJobOptions, deliverJobOptions, investigationJobOptions, webhookJobOptions } from "@irp/shared";
+import { aiDraftJobOptions, chatJobOptions, deliverJobOptions, investigationJobOptions, STATUS_EMAIL_JOB, statusEmailJobOptions, webhookJobOptions } from "@irp/shared";
 import type { WorkerContext } from "./context";
 import { handleAckTimeout } from "./ack-timeout";
 import { escalateIncident } from "./escalation";
+import { advanceMaintenance } from "./status-emails";
 
 // Safety net that makes Postgres — not Redis — the source of truth.
 // Runs every few seconds and recovers anything a lost queue job would
@@ -76,6 +77,23 @@ export async function sweep(ctx: WorkerContext) {
   for (const { id } of stuckChat) {
     await ctx.chatQueue.add("deliver-chat", { chatNotificationId: Number(id) }, chatJobOptions(Number(id)));
   }
+  // Status page subscriber emails.
+  const { rows: stuckStatusEmails } = await ctx.pool.query<{ id: number }>(
+    `SELECT id FROM status_page_emails
+     WHERE status = 'queued' AND created_at < now() - interval '30 seconds'
+       AND (delivering_until IS NULL OR delivering_until < now())
+     ORDER BY id LIMIT 200`
+  );
+  for (const { id } of stuckStatusEmails) {
+    await ctx.notificationsQueue.add(STATUS_EMAIL_JOB, { statusEmailId: id }, statusEmailJobOptions(id));
+  }
+  // Published maintenance windows that are due to start or end.
+  let maintenance = 0;
+  try {
+    maintenance = await advanceMaintenance(ctx);
+  } catch (err) {
+    console.error("Sweep: advancing maintenance windows failed", err);
+  }
   // Chat interaction ids only need to outlive the providers' 5-minute replay window.
   await ctx.pool.query(`DELETE FROM chat_interactions WHERE received_at < now() - interval '7 days'`);
   // AI drafts: re-enqueue queued ones whose job was lost; give up on ones a
@@ -108,5 +126,10 @@ export async function sweep(ctx: WorkerContext) {
 
   // Idempotency keys of alert ingestion are only honoured for 24 hours.
   await ctx.pool.query(`DELETE FROM alert_idempotency_keys WHERE created_at < now() - interval '24 hours'`);
-  return { escalated, ackTimeouts, requeued: stuck.length + stuckHooks.length + stuckChat.length + stuckDrafts.length + stuckInvestigations.length };
+  return {
+    escalated,
+    ackTimeouts,
+    maintenance,
+    requeued: stuck.length + stuckHooks.length + stuckChat.length + stuckStatusEmails.length + stuckDrafts.length + stuckInvestigations.length,
+  };
 }
