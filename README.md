@@ -2,8 +2,8 @@
 
 [![CI](https://github.com/kgiannopoulou/incident-response-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/kgiannopoulou/incident-response-platform/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/kgiannopoulou/incident-response-platform/actions/workflows/codeql.yml/badge.svg)](https://github.com/kgiannopoulou/incident-response-platform/actions/workflows/codeql.yml)
-![Tests](https://img.shields.io/badge/tests-550%20passing-brightgreen)
-[![Coverage](https://img.shields.io/badge/coverage-91%25%20lines-brightgreen)](docs/testing.md)
+![Tests](https://img.shields.io/badge/tests-579%20passing-brightgreen)
+[![Coverage](https://img.shields.io/badge/coverage-92%25%20lines-brightgreen)](docs/testing.md)
 [![Ingestion](https://img.shields.io/badge/ingestion-~340%20alerts%2Fs%20per%20API%20process-blue)](docs/benchmarks.md)
 [![OpenAPI](https://img.shields.io/badge/OpenAPI-3.1-6BA539)](docs/openapi.json)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6)
@@ -73,7 +73,7 @@ BullMQ, Next.js 16 / React 19, Tailwind 4, zod, Anthropic SDK, Vitest, Docker Co
 ## Contents
 
 [Architecture](#architecture) · [Features](#features) · [Incident lifecycle](#incident-lifecycle) ·
-[Alert ingestion](#alert-ingestion) · [Monitoring integrations](#monitoring-integrations) · [On-call](#on-call-scheduling) · [Slack & Discord](#slack-and-discord) · [Status pages](#public-status-pages) · [Deduplication](#deduplication-strategy) ·
+[Alert ingestion](#alert-ingestion) · [Monitoring integrations](#monitoring-integrations) · [On-call](#on-call-scheduling) · [Slack & Discord](#slack-and-discord) · [Status pages](#public-status-pages) · [Service map](#service-dependency-map) · [Deduplication](#deduplication-strategy) ·
 [Background jobs](#background-jobs) · [Real-time](#real-time-architecture) · [AI](#ai-used-carefully) ·
 [Database](#database-design) · [Security](#security) · [Failure handling](#failure-handling) ·
 [Performance](#performance-under-load) · [Running locally](#running-locally) · [API](#api-documentation) · [Testing](#testing) ·
@@ -88,6 +88,7 @@ BullMQ, Next.js 16 / React 19, Tailwind 4, zod, Anthropic SDK, Vitest, Docker Co
 | **On-call scheduling** | Team schedules with rotations (N days/weeks, local handover time, time zone, layers) and overrides for holidays or sickness; escalation steps target "whoever is on call", resolved when the page goes out; dashboard with a calendar |
 | **Slack & Discord** | Incident cards in a channel with *Acknowledge*, *Assign to me*, *View details*, *Open in Fireline*; replies and live card updates for severity increases, escalations, acknowledgements and resolutions; Slack OAuth and Discord bot install, `/incident` command, encrypted credentials, signed + replay-proof interactions routed through the normal incident commands |
 | **Status pages** | A public `/status/<slug>` page per audience: chosen services under public names, five service states, customer-written incident posts with *Investigating → Identified → Monitoring → Resolved* updates, scheduled maintenance that starts and ends itself, 90-day history, email subscriptions (double opt-in) — nothing internal unless it was explicitly published |
+| **Service map** | Dependencies with kind and hard / soft criticality, managed on each service's page (same organization, no self-dependencies, no cycles, safe under concurrency); a React Flow map coloured by health with *possible impact* on dependents of unhealthy services; an incident's blast radius; the investigator walks the same graph |
 | **Correlation** | Repeats join the open incident (`Alerts: 4`); a worse repeat raises severity; matching rules per service (open / record only / suppress); maintenance windows |
 | **Incident lifecycle** | `triggered → acknowledged → investigating → mitigated → resolved`, validated in the API *and* a Postgres trigger, row-locked against double clicks |
 | **Responders** | Exactly one Incident Commander (database-enforced), responders, read-only observers, hand-over |
@@ -341,6 +342,51 @@ names (internal names on the left stay internal), and page settings.*
 
 Full reference: [docs/status-pages.md](docs/status-pages.md).
 
+## Service dependency map
+
+Responders can see how services connect, and what else might be affected when one of them fails.
+
+```
+service page ─► POST /services/:id/dependencies   (admin; per-organization advisory lock)
+                same organization? not itself? not twice? would it close a cycle? → 404 / 400 / 409
+                    ▼
+            service_dependencies  A → B = "A depends on B" · kind · hard | soft
+                    │   composite foreign keys: both ends in the edge's organization
+        ┌───────────┼──────────────────────────┬────────────────────────────────┐
+        ▼           ▼                          ▼                                ▼
+   /service-map   health propagation      /incidents/:n/blast-radius     investigator tool
+   React Flow     dependents of an         affected · depends on it ·     upstream = possible causes
+   by health      unhealthy service:       potentially affected ·         downstream = possible impact
+                  "possible impact"        possible upstream causes       (paths, hard / soft, health)
+```
+
+- **Possible impact, not proof.** When a service is unhealthy, everything that depends on it,
+  directly or through others, gets an amber dashed outline and a *Possible impact* tag. Its own
+  colour keeps showing its own health, and every view says in words that this is a risk to check,
+  not a confirmed outage. Nothing derived is ever written back.
+- **Blast radius** on the incident page: directly affected services, services that depend on them
+  directly, services that depend on them through others (with the path), and possible upstream
+  causes, unhealthy ones first. *View on map* tags each role and dims everything else.
+- **Rules**: admins manage dependencies on the service page; responders read them. Cycles are
+  refused with the loop spelled out (`Postgres → Checkout API → Auth Service → Postgres`), and a
+  per-organization advisory lock means two requests can't each add half of one. Traversals are
+  breadth-first and cycle-safe anyway, tested on a 10,000-service chain.
+- **The investigator** gets the graph: paths up to 6 hops, dependency kind, hard / soft, health
+  and open incidents for every service, as citable evidence.
+
+![Service map](docs/screenshots/service-map.jpg)
+
+*The map with local demo data (three demo services and a temporary PostgreSQL outage, removed
+afterwards): the four services that depend on Postgres carry* Possible impact*, the edges towards
+it are animated, and Checkout API is selected.*
+
+![Blast radius](docs/screenshots/blast-radius.jpg)
+
+*An incident on Checkout API: Storefront Web depends on it; of its upstream dependencies the
+unhealthy PostgreSQL Primary is listed first, and the soft Redis dependency is marked "may only degrade".*
+
+Full reference: [docs/service-map.md](docs/service-map.md).
+
 ## Deduplication strategy
 
 Four `checkout-errors` alerts are one incident with `Alerts: 4`, not four pages.
@@ -485,6 +531,7 @@ STRIDE per element with the mitigating code and the test that proves it, and acc
 | Webhook signatures | HMAC-SHA256 with timestamp (replay window); constant-time verifier in the SDK |
 | Chat integrations | Slack signing secret / Discord Ed25519 verified over raw bytes, 5-minute window, interaction ids deduplicated; credentials AES-256-GCM-encrypted, never returned; actions only as a linked member, through the normal role checks |
 | Status pages | Public API built from whitelisted fields, unpublished pages `404`; raster-only logos checked by magic bytes; double opt-in with HMAC-signed links, no address enumeration, per-IP limits; leak test over every public endpoint |
+| Service map | Dependencies only between services of one organization: API check plus composite foreign keys; admin-only writes; cycle check under a per-organization advisory lock; bounded traversals |
 | SSRF | Webhook targets checked on the resolved address (DNS-rebinding safe), no redirects |
 | Secrets | Environment only; a real install refuses a weak `JWT_SECRET` |
 | Supply chain | `npm audit` job, CodeQL `security-extended`, Dependabot, non-root containers |
@@ -632,7 +679,7 @@ file is stale: `npm run openapi`).
 
 ## Testing
 
-**550 tests**, most of them integration tests against a real Postgres and Redis (no mocks for the
+**579 tests**, most of them integration tests against a real Postgres and Redis (no mocks for the
 database) — strategy, coverage and what they found in [docs/testing.md](docs/testing.md).
 
 ```sh
@@ -655,6 +702,7 @@ npm run loadtest            # alert storm + latency percentiles against a runnin
 | **Repeated Slack clicks** → one acknowledgement | The same request replayed returns the stored answer; five concurrent clicks from two people → one state change, one audit row, one chat update |
 | Revoked / expired chat credentials, failed deliveries | Revoked token → no retries, *Needs reconnect*; expired token refreshed and re-encrypted; 503 / 429 retried then failed; a malformed request dead-lettered |
 | **Private incidents never appear publicly** | Secret incident title, notes, alert metadata, responders and an unpublished incident → every public endpoint checked for 22 kinds of internal data; unpublished pages and other pages' posts `404` |
+| **Concurrent dependency edits can't create a cycle** | A → B and B → A at the same moment: one `201`, one `409`; ten copies of one edge → one row; a 400-service, 1,200-edge graph still refuses a cycle through all of it |
 | **Org A cannot read Org B incidents** | 36 id-addressed routes called by Org B's admin with Org A's ids → all `404`; lists clean; the investigator's tools return nothing across tenants |
 
 Also: outages (the app built against a Redis and a Postgres that are down; backends killed

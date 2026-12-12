@@ -766,6 +766,13 @@ admins ──dependencies──────► service_    │                  
   first (high), Postgres connection exhaustion second as its likely symptom, and the auth deploy last
   (low: nothing changed on auth after it).
 
+- **The dependency map as evidence.** `get_service_dependencies` (and the offline investigator's
+  bundle) walk the [service map](service-map.md) up to 6 hops each way, cycle-safe. Each service
+  comes with its path (`checkout-api → auth-service → postgres-primary`), dependency kind, hard /
+  soft, current status and open incidents, and becomes citable evidence (`service:<slug>`).
+  Upstream services are candidate causes; a soft link or an extra hop lowers a dependency
+  hypothesis's score. Downstream services are only ever reported as *possible* impact.
+
 ## What I'd do next for production
 
 - **Outbox table** instead of post-commit flush + sweeper, if more event types need guaranteed delivery.

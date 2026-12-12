@@ -8,7 +8,9 @@ import { z, ZodError } from "zod";
 export class HttpError extends Error {
   constructor(
     public status: number,
-    message: string
+    message: string,
+    // Extra fields for the JSON body, e.g. the cycle a dependency would close.
+    public extra?: Record<string, unknown>
   ) {
     super(message);
   }
@@ -38,7 +40,7 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     return res.status(400).json({ error: "Invalid request", details: z.flattenError(err) });
   }
   if (err instanceof HttpError) {
-    return res.status(err.status).json({ error: err.message });
+    return res.status(err.status).json({ ...err.extra, error: err.message });
   }
   if (err instanceof InvalidTransitionError) {
     return res.status(409).json({ error: err.message, from: err.from, to: err.to, allowed: err.allowed });

@@ -55,6 +55,9 @@
       "name": "Services"
     },
     {
+      "name": "Service map"
+    },
+    {
       "name": "Escalation"
     },
     {
@@ -2671,6 +2674,53 @@
             "$ref": "#/components/responses/E409"
           }
         }
+      },
+      "get": {
+        "tags": [
+          "Services"
+        ],
+        "summary": "One service with its open incidents",
+        "operationId": "getServicesById",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "sessionToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          }
+        }
       }
     },
     "/services/{id}/keys": {
@@ -3136,9 +3186,9 @@
     "/services/{id}/dependencies": {
       "get": {
         "tags": [
-          "Services"
+          "Service map"
         ],
-        "summary": "Upstream dependencies (for the investigator)",
+        "summary": "What the service depends on and what depends on it",
         "operationId": "getServicesByIdDependencies",
         "security": [
           {
@@ -3181,11 +3231,110 @@
           }
         }
       },
+      "post": {
+        "tags": [
+          "Service map"
+        ],
+        "summary": "Add a dependency (same organization, no self-dependency, no cycles)",
+        "operationId": "postServicesByIdDependencies",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "sessionToken": []
+          }
+        ],
+        "description": "Requires the admin role.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "dependsOnServiceId": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "kind": {
+                    "default": "api",
+                    "type": "string",
+                    "enum": [
+                      "api",
+                      "database",
+                      "cache",
+                      "queue",
+                      "storage",
+                      "auth",
+                      "third_party",
+                      "other"
+                    ]
+                  },
+                  "criticality": {
+                    "default": "hard",
+                    "type": "string",
+                    "enum": [
+                      "hard",
+                      "soft"
+                    ]
+                  },
+                  "description": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "dependsOnServiceId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          }
+        }
+      },
       "put": {
         "tags": [
-          "Services"
+          "Service map"
         ],
-        "summary": "Replace upstream dependencies",
+        "summary": "Replace the list of dependencies (older API)",
         "operationId": "putServicesByIdDependencies",
         "security": [
           {
@@ -3247,6 +3396,246 @@
           },
           "403": {
             "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          }
+        }
+      }
+    },
+    "/services/{id}/dependencies/{dependencyId}": {
+      "patch": {
+        "tags": [
+          "Service map"
+        ],
+        "summary": "Change a dependency's kind, criticality or description",
+        "operationId": "patchServicesByIdDependenciesByDependencyId",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "sessionToken": []
+          }
+        ],
+        "description": "Requires the admin role.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dependencyId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "api",
+                      "database",
+                      "cache",
+                      "queue",
+                      "storage",
+                      "auth",
+                      "third_party",
+                      "other"
+                    ]
+                  },
+                  "criticality": {
+                    "type": "string",
+                    "enum": [
+                      "hard",
+                      "soft"
+                    ]
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Service map"
+        ],
+        "summary": "Remove a dependency",
+        "operationId": "deleteServicesByIdDependenciesByDependencyId",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "sessionToken": []
+          }
+        ],
+        "description": "Requires the admin role.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dependencyId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          }
+        }
+      }
+    },
+    "/service-map": {
+      "get": {
+        "tags": [
+          "Service map"
+        ],
+        "summary": "Every service and dependency, with health and possible impact",
+        "operationId": "getServiceMap",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          }
+        }
+      }
+    },
+    "/incidents/{number}/blast-radius": {
+      "get": {
+        "tags": [
+          "Service map"
+        ],
+        "summary": "Directly affected, dependent and potentially affected services, and possible upstream causes",
+        "operationId": "getIncidentsByNumberBlastRadius",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "sessionToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
           },
           "404": {
             "$ref": "#/components/responses/E404"

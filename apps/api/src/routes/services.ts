@@ -5,7 +5,6 @@ import {
   createApiKeySchema,
   createServiceSchema,
   rotateApiKeySchema,
-  serviceDependenciesSchema,
   slugify,
   updateServiceSchema,
 } from "@irp/shared";
@@ -38,6 +37,28 @@ export function servicesRouter(deps: Deps) {
       [req.user!.organizationId]
     );
     res.json({ services: rows });
+  });
+
+  // One service with its open incidents (the service page; the map links here).
+  router.get("/:id", async (req, res) => {
+    const id = parseId(req.params.id, "Service");
+    const { rows } = await deps.pool.query(
+      `SELECT s.id, s.name, s.slug, s.description, s.status, s.auto_resolve, s.created_at,
+              t.id AS team_id, t.name AS team_name, ep.id AS escalation_policy_id, ep.name AS escalation_policy_name,
+              (SELECT max(a.received_at) FROM alerts a WHERE a.service_id = s.id) AS last_alert_at
+       FROM services s
+       LEFT JOIN teams t ON t.id = s.team_id
+       LEFT JOIN escalation_policies ep ON ep.id = s.escalation_policy_id
+       WHERE s.id = $1 AND s.organization_id = $2`,
+      [id, req.user!.organizationId]
+    );
+    if (!rows[0]) throw notFound("Service");
+    const { rows: incidents } = await deps.pool.query(
+      `SELECT number, title, severity, status, triggered_at FROM incidents
+       WHERE service_id = $1 AND status <> 'resolved' ORDER BY triggered_at DESC LIMIT 20`,
+      [id]
+    );
+    res.json({ service: { ...rows[0], open_incidents: incidents } });
   });
 
   // Creates the service and its first API key. The key is in this response
@@ -291,57 +312,6 @@ export function servicesRouter(deps: Deps) {
         entityType: "service",
         entityId: id,
         details: { count: rules.length },
-      });
-    });
-    res.json({ ok: true });
-  });
-
-  // What a service depends on (and what depends on it). The incident
-  // investigator looks upstream along these edges.
-  router.get("/:id/dependencies", async (req, res) => {
-    const id = parseId(req.params.id, "Service");
-    const { rows: service } = await deps.pool.query(`SELECT 1 FROM services WHERE id = $1 AND organization_id = $2`, [
-      id,
-      req.user!.organizationId,
-    ]);
-    if (!service[0]) throw notFound("Service");
-    const { rows } = await deps.pool.query(
-      `SELECT 'dependsOn' AS direction, s.id, s.name, s.slug, s.status FROM service_dependencies d JOIN services s ON s.id = d.depends_on_service_id
-       WHERE d.service_id = $1
-       UNION ALL
-       SELECT 'dependents', s.id, s.name, s.slug, s.status FROM service_dependencies d JOIN services s ON s.id = d.service_id
-       WHERE d.depends_on_service_id = $1
-       ORDER BY 1, 3`,
-      [id]
-    );
-    const pick = (direction: string) => rows.filter((r) => r.direction === direction).map(({ direction: _d, ...s }) => s);
-    res.json({ dependsOn: pick("dependsOn"), dependents: pick("dependents") });
-  });
-
-  // Replaces the list of services this one depends on.
-  router.put("/:id/dependencies", requireAdmin, async (req, res) => {
-    const id = parseId(req.params.id, "Service");
-    const { dependsOn } = serviceDependenciesSchema.parse(req.body);
-    const unique = [...new Set(dependsOn)];
-    if (unique.includes(id)) throw new HttpError(400, "A service can't depend on itself");
-    await runTx(deps, async (db) => {
-      const orgId = req.user!.organizationId;
-      const { rows } = await db.query(`SELECT 1 FROM services WHERE id = $1 AND organization_id = $2 FOR NO KEY UPDATE`, [id, orgId]);
-      if (!rows[0]) throw notFound("Service");
-      // Same-organization targets only (a foreign id looks like a missing one).
-      const { rows: found } = await db.query<{ id: number }>(`SELECT id FROM services WHERE id = ANY($1) AND organization_id = $2`, [unique, orgId]);
-      if (found.length !== unique.length) throw notFound("Service");
-      await db.query(`DELETE FROM service_dependencies WHERE service_id = $1`, [id]);
-      if (unique.length) {
-        await db.query(`INSERT INTO service_dependencies (service_id, depends_on_service_id) SELECT $1, unnest($2::int[])`, [id, unique]);
-      }
-      await audit(db, {
-        organizationId: orgId,
-        actorUserId: req.user!.id,
-        action: "service.dependencies",
-        entityType: "service",
-        entityId: id,
-        details: { dependsOn: unique },
       });
     });
     res.json({ ok: true });

@@ -1,3 +1,4 @@
+import type { AtRisk, DependencyCriticality, DependencyKind, GraphNode, ServiceGraph } from "@irp/shared";
 import type {
   ActionItem,
   AiDraftWarning,
@@ -319,4 +320,36 @@ export type Investigation = {
   started_at: string | null;
   completed_at: string | null;
   requested_by_name: string | null;
+};
+
+// Service dependency map (GET /service-map, /incidents/:n/blast-radius).
+
+export type ServiceMapResponse = ServiceGraph & { atRisk: AtRisk[]; maxDepth: number; note: string };
+
+export type BlastRadiusEntryRow = GraphNode & { depth: number; hard: boolean; kind: DependencyKind; path: { id: number; name: string }[] };
+
+export type BlastRadiusResponse = {
+  incident: { number: number; status: string; severity: string; active: boolean };
+  directlyAffected: GraphNode[];
+  dependents: BlastRadiusEntryRow[];
+  potentiallyAffected: BlastRadiusEntryRow[];
+  upstream: BlastRadiusEntryRow[];
+  maxDepth: number;
+  note: string;
+};
+
+export type DependencyRow = {
+  dependencyId: number;
+  id: number;
+  name: string;
+  slug: string;
+  status: ServiceStatus;
+  kind: DependencyKind;
+  criticality: DependencyCriticality;
+  description: string;
+};
+
+export type ServiceDetail = Omit<Service, "open_incidents" | "active_keys"> & {
+  team_id: number | null;
+  open_incidents: { number: number; title: string; severity: IncidentSeverity; status: IncidentStatus; triggered_at: string }[];
 };

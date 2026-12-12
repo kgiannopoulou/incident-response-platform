@@ -1,7 +1,11 @@
 import type { Pool } from "pg";
+import { loadServiceGraph } from "@irp/database";
 import {
   evidenceItem,
   redact,
+  walk,
+  type DependencyEvidence,
+  type DependencyPathEvidence,
   type AlertEvidence,
   type DeploymentEvidence,
   type EvidenceBundle,
@@ -94,23 +98,40 @@ export class EvidenceStore {
     return items;
   }
 
-  async dependencies(service = this.brief.service) {
-    if (!service) return { upstream: [], downstream: [] };
-    const { rows } = await this.pool.query<{ direction: string; slug: string; name: string }>(
-      `SELECT 'upstream' AS direction, up.slug, up.name
-         FROM service_dependencies d JOIN services s ON s.id = d.service_id JOIN services up ON up.id = d.depends_on_service_id
-         WHERE s.organization_id = $1 AND s.slug = $2
-       UNION ALL
-       SELECT 'downstream', down.slug, down.name
-         FROM service_dependencies d JOIN services s ON s.id = d.depends_on_service_id JOIN services down ON down.id = d.service_id
-         WHERE s.organization_id = $1 AND s.slug = $2
-       ORDER BY 1, 2`,
-      [this.organizationId, service]
-    );
-    for (const r of rows) this.ledger.set(`service:${r.slug}`, { id: `service:${r.slug}`, kind: "service", at: null, service: r.slug, summary: r.name });
+  // The service's neighbourhood in the dependency map, a few hops each way:
+  // upstream = possible causes, downstream = possible impact. Every service
+  // reached becomes citable evidence ("service:<slug>") with its health.
+  async dependencies(service = this.brief.service): Promise<DependencyEvidence> {
+    if (!service) return { upstream: [], downstream: [], paths: [] };
+    const graph = await loadServiceGraph(this.pool, this.organizationId);
+    const start = graph.nodes.find((n) => n.slug === service);
+    if (!start) return { upstream: [], downstream: [], paths: [] };
+    const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+    const paths: DependencyPathEvidence[] = [];
+    for (const direction of ["upstream", "downstream"] as const) {
+      for (const r of walk(graph.edges, start.id, direction)) {
+        const node = byId.get(r.id)!;
+        paths.push({
+          service: node.slug,
+          name: node.name,
+          direction,
+          depth: r.depth,
+          via: r.path.map((id) => byId.get(id)!.slug),
+          kind: r.kind,
+          hard: r.hard,
+          status: node.status,
+          openIncidents: node.openIncidents,
+        });
+      }
+    }
+    for (const p of paths) {
+      const summary = `${p.name}: ${p.direction === "upstream" ? "dependency" : "dependent"} of ${service}${p.depth > 1 ? ` via ${p.via.join(" → ")}` : ""}, ${p.kind}, ${p.hard ? "hard" : "soft"}, status ${p.status}`;
+      this.ledger.set(`service:${p.service}`, { id: `service:${p.service}`, kind: "service", at: null, service: p.service, summary });
+    }
     return {
-      upstream: rows.filter((r) => r.direction === "upstream").map((r) => r.slug),
-      downstream: rows.filter((r) => r.direction === "downstream").map((r) => r.slug),
+      upstream: paths.filter((p) => p.direction === "upstream").map((p) => p.service),
+      downstream: paths.filter((p) => p.direction === "downstream").map((p) => p.service),
+      paths,
     };
   }
 

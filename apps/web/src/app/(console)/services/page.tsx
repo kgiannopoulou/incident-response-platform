@@ -49,7 +49,12 @@ export default function ServicesPage() {
 
   return (
     <div className="space-y-5">
-      <h1 className="text-2xl font-semibold">Services</h1>
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-semibold">Services</h1>
+        <Link href="/service-map" className="text-sm text-zinc-400 hover:text-zinc-100">
+          Service map →
+        </Link>
+      </div>
       {error && <ErrorState message={error} />}
 
       {created && <NewKeyBanner apiKey={created.apiKey} service={created.service} onDone={() => setCreated(null)} />}
@@ -78,7 +83,10 @@ export default function ServicesPage() {
                   <tr>
                     <td className="py-2 pr-3">
                       <div className="font-medium text-zinc-100">
-                        {s.name} <code className="ml-1 text-xs font-normal text-zinc-500">{s.slug}</code>
+                        <Link href={`/services/${s.id}`} className="hover:underline">
+                          {s.name}
+                        </Link>{" "}
+                        <code className="ml-1 text-xs font-normal text-zinc-500">{s.slug}</code>
                       </div>
                       <div className="text-xs text-zinc-500">
                         {s.description}

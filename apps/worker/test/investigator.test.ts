@@ -86,7 +86,7 @@ beforeEach(async () => {
   await ctx.redis.flushdb();
   const acme = fx.orgs.acme;
   postgresId = (await q(`INSERT INTO services (organization_id, name, slug) VALUES ($1, 'PostgreSQL Primary', 'postgres-primary') RETURNING id`, [acme])).id;
-  await pool.query(`INSERT INTO service_dependencies (service_id, depends_on_service_id) VALUES ($1, $2), ($1, $3)`, [fx.services.checkout, postgresId, fx.services.auth]);
+  await pool.query(`INSERT INTO service_dependencies (organization_id, service_id, depends_on_service_id) VALUES ($4, $1, $2), ($4, $1, $3)`, [fx.services.checkout, postgresId, fx.services.auth, acme]);
 
   ids.oldDeploy = (await q(`INSERT INTO deployments (organization_id, service_id, version, description, started_at) VALUES ($1, $2, 'v2.13.4', 'Retry card authorisation', $3) RETURNING id`, [acme, fx.services.checkout, minutesAgo(26 * 60)])).id;
   ids.deploy = (
@@ -135,7 +135,7 @@ const row = async (id: number) => q(`SELECT * FROM incident_investigations WHERE
 describe("evidence store", () => {
   it("sees only the incident's organization, groups logs into patterns and redacts them", async () => {
     const store = (await EvidenceStore.open(pool, incidentId))!;
-    expect(await store.dependencies()).toEqual({ upstream: ["auth-service", "postgres-primary"], downstream: [] });
+    expect(await store.dependencies()).toMatchObject({ upstream: ["auth-service", "postgres-primary"], downstream: [] });
     expect((await store.deployments()).map((d) => d.version)).toEqual(["v2.14.0"]);
     expect((await store.deployments({ from: minutesAgo(27 * 60).toISOString() }))[0]).toMatchObject({ version: "v2.13.4" });
     expect((await store.deployments({ service: "other-api" }))).toEqual([]); // another tenant's service: nothing
@@ -150,6 +150,41 @@ describe("evidence store", () => {
 
     expect([...store.ledger.keys()].some((id) => id.includes(String(ids.foreignDeploy)) && id.startsWith("deploy:"))).toBe(false);
     expect(store.ledger.has(`deploy:${ids.deploy}`)).toBe(true);
+  });
+});
+
+describe("the dependency tool", () => {
+  it("follows the map several hops each way, with paths, criticality and health, and tolerates cycles", async () => {
+    const acme = fx.orgs.acme;
+    const storefront = (await q(`INSERT INTO services (organization_id, name, slug) VALUES ($1, 'Storefront', 'storefront') RETURNING id`, [acme])).id;
+    const cache = (await q(`INSERT INTO services (organization_id, name, slug) VALUES ($1, 'Cache', 'cache') RETURNING id`, [acme])).id;
+    await pool.query(
+      `INSERT INTO service_dependencies (organization_id, service_id, depends_on_service_id, kind, criticality) VALUES
+         ($1, $2, $3, 'api', 'hard'), ($1, $3, $4, 'cache', 'soft'), ($1, $5, $3, 'api', 'hard')`,
+      [acme, storefront, fx.services.checkout, cache, fx.services.auth]
+    ); // auth → checkout closes a loop with checkout → auth (written by hand; the API refuses it)
+    await pool.query(`UPDATE services SET status = 'outage' WHERE id = $1`, [postgresId]);
+    // Another tenant's service with the same slug as one of ours: invisible.
+    await pool.query(`INSERT INTO services (organization_id, name, slug) VALUES ($1, 'Foreign storefront', 'storefront')`, [fx.orgs.other]);
+
+    const store = (await EvidenceStore.open(pool, incidentId))!;
+    const fromStorefront = await store.dependencies("storefront");
+    expect(fromStorefront.upstream).toEqual(["checkout-api", "auth-service", "postgres-primary", "cache"]) // nearest first;
+    expect(fromStorefront.paths!.find((p) => p.service === "postgres-primary")).toMatchObject({
+      direction: "upstream",
+      depth: 2,
+      via: ["storefront", "checkout-api", "postgres-primary"],
+      hard: true,
+      status: "outage",
+    });
+    expect(fromStorefront.paths!.find((p) => p.service === "cache")).toMatchObject({ depth: 2, hard: false, kind: "cache" });
+
+    const fromPostgres = await store.dependencies("postgres-primary");
+    expect(fromPostgres.upstream).toEqual([]);
+    expect(fromPostgres.downstream).toEqual(["checkout-api", "auth-service", "storefront"]);
+    expect(store.ledger.get("service:storefront")?.summary).toMatch(/dependent of postgres-primary via postgres-primary → checkout-api → storefront/);
+    expect(store.ledger.get("service:postgres-primary")?.summary).toMatch(/status outage/);
+    expect(await store.dependencies("no-such-service")).toEqual({ upstream: [], downstream: [], paths: [] });
   });
 });
 
@@ -247,6 +282,7 @@ describe("the Claude agent", () => {
     expect(first.tools.map((t: { name: string; strict: boolean }) => [t.name, t.strict])).toEqual(INVESTIGATOR_TOOLS.map((t) => [t.name, true]));
     expect(first.tools.every((t: { input_schema: Record<string, unknown> }) => t.input_schema.additionalProperties === false && !("$schema" in t.input_schema))).toBe(true);
     expect(first.messages[0].content).toMatch(/<incident>[\s\S]*depends on: auth-service, postgres-primary[\s\S]*<\/incident>/);
+    expect(first.messages[0].content).toMatch(/dependency map \(upstream = possible causes, downstream = possible impact\):\n- upstream auth-service \(Auth Service\): direct, api, hard, status operational/);
 
     // The second request carries the assistant turn back unchanged (thinking
     // block included) and one tool_result per call, redacted and tenant-scoped.

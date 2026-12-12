@@ -1,6 +1,6 @@
 # Testing
 
-550 tests across five workspaces. Most of them are **integration tests against a real Postgres and
+579 tests across five workspaces. Most of them are **integration tests against a real Postgres and
 Redis**: a test database (`incidents_test`, created and migrated automatically) and separate Redis
 logical databases, so transactions, row locks, triggers, unique indexes and BullMQ behave exactly as
 in production. Nothing about the database is mocked.
@@ -16,9 +16,9 @@ npm test -w @irp/api -- business-rules      # one file
 
 | Workspace | Tests | Kind | Statements | Branches | Lines |
 | --- | ---: | --- | ---: | ---: | ---: |
-| `apps/api` | 287 | integration (HTTP via supertest, real DB/Redis) | 91% | 82% | 94% |
-| `apps/worker` | 86 | integration (real BullMQ workers, scripted model client, fake chat providers, captured email) | 85% | 71% | 89% |
-| `packages/shared` | 147 | unit (pure domain logic, investigator engine, chat templates and signatures, status page rules) | 87% | 73% | 88% |
+| `apps/api` | 297 | integration (HTTP via supertest, real DB/Redis) | 91% | 82% | 94% |
+| `apps/worker` | 87 | integration (real BullMQ workers, scripted model client, fake chat providers, captured email) | 86% | 72% | 89% |
+| `packages/shared` | 165 | unit (pure domain logic, investigator engine, chat templates and signatures, status page rules, dependency graph) | 88% | 75% | 90% |
 | `packages/alert-sdk` | 23 | unit (fake `fetch`, Web Crypto verifier) + end-to-end in `apps/api` | 85% | 81% | 87% |
 | `apps/simulator` | 7 | unit (scenario, CLI parsing, responder script) | 100% | 95% | 100% |
 
@@ -185,6 +185,18 @@ how it reacts to each documented error code.
 | Subscribe twice, then a new incident | One confirmation, same answer both times; update emails only to confirmed subscribers; after unsubscribing none; a confirmation link issued before the unsubscribe is refused |
 | SMTP failing | Retried with the row still queued, `failed` on the last attempt, dead-lettered under the right organization |
 | SVG logo, or an SVG labelled as PNG; 70 KB PNG | `400`; the stored type comes from the bytes |
+
+## Service dependency map — `packages/shared/test/service-graph.test.ts`, `apps/api/test/service-map.test.ts`, `apps/worker/test/investigator.test.ts`
+
+| Scenario | Expected |
+| --- | --- |
+| A → B and B → A requested at the same moment | One `201`, one `409` naming the loop; ten simultaneous copies of one edge → one row, nine `409`s |
+| A dependency that would close a loop (POST or PUT), self-dependency, 51st dependency | `409` with the cycle spelled out; `400`; `400` |
+| Org B's service as source or target, Org B deleting Org A's dependency, a raw cross-tenant `INSERT` | `404` everywhere; the database refuses the row (composite foreign key) |
+| A database goes down (SEV1) | Its dependents, direct and indirect, are *possible impact* with the path; their own status stays operational |
+| Service deleted with edges and an incident | Edges cascade away, map clean, the incident's blast radius is empty instead of an error |
+| 400 services / 1,200 edges over HTTP; 2,000 / 6,000 and a 10,000 chain in memory | Served in under 5 s; a cycle through the whole chain still refused; impact bounded by the depth limit; no recursion limits hit |
+| Investigator on a graph with a hand-written cycle and a foreign service of the same slug | Paths several hops each way with hard / soft and health; terminates; the foreign service is invisible |
 
 ## Other suites
 

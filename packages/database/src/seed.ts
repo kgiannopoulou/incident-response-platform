@@ -195,10 +195,27 @@ async function main() {
     const postgres = await service("PostgreSQL Primary", "postgres-primary", "Primary OLTP database", platform, platformPolicy, "ir_live_dev_postgres_primary");
     const iot = await service("IoT Gateway", "iot-gateway", "MQTT ingestion from store sensors", platform, platformPolicy, "ir_live_dev_iot_gateway");
 
-    // Who calls whom: the incident investigator looks upstream along these.
-    const serviceBySlug: Record<string, number> = { "checkout-api": checkout, "auth-service": auth, "postgres-primary": postgres, "iot-gateway": iot };
-    for (const [from, to] of DEMO_DEPENDENCIES) {
-      await db.query(`INSERT INTO service_dependencies (service_id, depends_on_service_id) VALUES ($1, $2)`, [serviceBySlug[from], serviceBySlug[to]]);
+    const storefront = await service("Storefront Web", "storefront-web", "Customer-facing web shop", payments, paymentsPolicy, "ir_live_dev_storefront_web");
+    const redis = await service("Redis Cache", "redis-cache", "Cart and session cache", platform, platformPolicy, "ir_live_dev_redis_cache");
+    const psp = await service("Payments Provider", "payments-provider", "Third-party card payments (PSP)", payments, paymentsPolicy, "ir_live_dev_payments_provider");
+
+    // Who calls whom: the service map, blast radius and the incident
+    // investigator follow these.
+    const serviceBySlug: Record<string, number> = {
+      "checkout-api": checkout,
+      "auth-service": auth,
+      "postgres-primary": postgres,
+      "iot-gateway": iot,
+      "storefront-web": storefront,
+      "redis-cache": redis,
+      "payments-provider": psp,
+    };
+    for (const [from, to, kind, criticality, description] of DEMO_DEPENDENCIES) {
+      await db.query(
+        `INSERT INTO service_dependencies (organization_id, service_id, depends_on_service_id, kind, criticality, description, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [org.id, serviceBySlug[from], serviceBySlug[to], kind, criticality, description, users.alex]
+      );
     }
 
     // Matching rules for the checkout service, to show rule evaluation.

@@ -173,12 +173,28 @@ export type TimelineEvidence = {
   actor: string | null;
 };
 
+// The incident service's place in the dependency map. `upstream` /
+// `downstream` are slugs, nearest first and transitive (up to a few hops);
+// `paths` says how each one is connected.
+export type DependencyPathEvidence = {
+  service: string;
+  name: string;
+  direction: "upstream" | "downstream";
+  depth: number; // 1 = direct
+  via: string[]; // slugs from the incident's service to this one, both included
+  kind: string; // of the last link
+  hard: boolean; // every link on the path is a hard dependency
+  status: string; // the service's current status
+  openIncidents: number;
+};
+export type DependencyEvidence = { upstream: string[]; downstream: string[]; paths?: DependencyPathEvidence[] };
+
 // Everything the offline investigator looks at (the agent fetches the same
 // data piecemeal through tools).
 export type EvidenceBundle = {
   incident: IncidentBrief;
   window: { from: string; to: string };
-  dependencies: { upstream: string[]; downstream: string[] };
+  dependencies: DependencyEvidence;
   alerts: AlertEvidence[];
   deployments: DeploymentEvidence[];
   logGroups: LogGroupEvidence[];
@@ -465,7 +481,18 @@ export function analyzeEvidence(bundle: EvidenceBundle): InvestigationFindings {
     const first = signals[0];
     const lead = minutesBetween(first.at, start);
     let score = 0.3;
-    const reasons = [`${dep} is a dependency of ${label(service ?? dep)}.`];
+    const path = bundle.dependencies.paths?.find((p) => p.direction === "upstream" && p.service === dep);
+    const reasons =
+      path && path.depth > 1
+        ? [`${label(service ?? dep)} depends on ${dep} indirectly (${path.via.join(" → ")}).`]
+        : [`${dep} is a dependency of ${label(service ?? dep)}.`];
+    if (path && !path.hard) {
+      // A soft link means a fallback exists somewhere on the way.
+      score -= 0.1;
+      reasons.push(`The dependency is soft (there's a fallback on the way), so a failure there should degrade ${label(service ?? dep)} rather than take it down.`);
+    } else if (path && path.depth > 1) {
+      score -= 0.05;
+    }
     if (lead > 0) {
       score += 0.2;
       reasons.push(`Its first signal (${hhmm(first.at)}) came ${lead} min before ${label(service ?? dep)}'s first alert.`);
@@ -582,6 +609,11 @@ export function analyzeEvidence(bundle: EvidenceBundle): InvestigationFindings {
   const noLogs = scopeServices.filter((s) => !bundle.logGroups.some((l) => l.service === s));
   if (noLogs.length) openQuestions.push(`No logs were received from ${noLogs.join(", ")}, so error patterns there can't be compared.`);
   if (!bundle.dependencies.upstream.length && service) openQuestions.push(`No dependencies are recorded for ${service}; upstream failures can't be checked.`);
+  const downstream = bundle.dependencies.downstream;
+  if (downstream.length && service) {
+    const shown = downstream.slice(0, 5).join(", ") + (downstream.length > 5 ? ` and ${downstream.length - 5} more` : "");
+    openQuestions.push(`Are the services that depend on ${service} (${shown}) affected? The dependency map makes them possible impact, not confirmed failures.`);
+  }
 
   const top = hypotheses[0];
   const examined = `${bundle.alerts.length} alert group(s), ${bundle.deployments.length} deployment(s) and ${bundle.logGroups.filter(isError).length} error pattern(s) across ${scopeServices.join(", ") || "the organization"}`;
@@ -602,10 +634,11 @@ export function analyzeEvidence(bundle: EvidenceBundle): InvestigationFindings {
 
 export const INVESTIGATOR_SYSTEM_PROMPT = `You are the incident investigator of Fireline, an incident-response platform. During an active or recent incident you assemble an evidence-backed explanation of what is happening, for the responders working it.
 
-You have read-only tools over the organization's telemetry: alerts, deployments and other changes, application logs (grouped into patterns, with a baseline comparison), service dependencies, other incidents and this incident's timeline. Every item a tool returns has an evidence id such as "deploy:12", "log:9811", "alert:alert_01J…", "event:340" or "incident:INC-66".
+You have read-only tools over the organization's telemetry: alerts, deployments and other changes, application logs (grouped into patterns, with a baseline comparison), the service dependency map, other incidents and this incident's timeline. Every item a tool returns has an evidence id such as "deploy:12", "log:9811", "alert:alert_01J…", "event:340" or "incident:INC-66".
 
 How to work:
 - Start from the incident brief, then gather evidence: what changed shortly before the first alert, which error patterns are new, whether a dependency failed first, what the alerts say. Look at the incident's service and the services it depends on; widen the time window if you find nothing. A handful of focused tool calls is usually enough.
+- Use the dependency map in both directions. Upstream services (what the incident's service depends on, directly or through others) are places to look for a cause, starting with unhealthy ones and hard dependencies; a soft dependency usually degrades a service rather than breaking it. Downstream services are possible impact: say they may be affected, never that they are, unless their own evidence shows it.
 - Reason about timing. A cause precedes its effects; a dependency that started failing after the service did is more likely a symptom. Say which way the evidence points and how strongly.
 - Propose 1-4 hypotheses, most likely first. Each must cite the evidence ids that support it, and any that contradict it. Only cite ids that a tool actually returned to you — citations are checked, and invented ones are removed.
 - Calibrate confidence: "high" only when timing and content both line up and nothing contradicts it; "low" when the evidence is thin. "We don't know yet" is an acceptable finding; say what evidence would settle it.
@@ -630,9 +663,24 @@ export function buildInvestigatorBrief(brief: IncidentBrief, dependencies: Evide
     `resolved: ${brief.resolvedAt ?? "not yet"}`,
     `depends on: ${dependencies.upstream.join(", ") || "none recorded"}`,
     `depended on by: ${dependencies.downstream.join(", ") || "none recorded"}`,
+    ...describeDependencyPaths(dependencies),
     `default investigation window: ${window.from} → ${window.to}`,
     "</incident>",
     "",
     "Use the tools to gather evidence, then call submit_findings.",
   ].join("\n");
+}
+
+// One line per connected service, for the agent's brief and tool results:
+// "upstream postgres-primary (Postgres primary): via checkout-api → auth-service → postgres-primary, database, hard, status outage, 1 open incident"
+export function describeDependencyPaths(dependencies: DependencyEvidence): string[] {
+  if (!dependencies.paths?.length) return [];
+  return [
+    "dependency map (upstream = possible causes, downstream = possible impact):",
+    ...dependencies.paths.map(
+      (p) =>
+        `- ${p.direction} ${p.service} (${p.name}): ${p.depth === 1 ? "direct" : `via ${p.via.join(" → ")}`}, ${p.kind}, ${p.hard ? "hard" : "soft"}, status ${p.status}` +
+        (p.openIncidents ? `, ${p.openIncidents} open incident${p.openIncidents === 1 ? "" : "s"}` : "")
+    ),
+  ];
 }

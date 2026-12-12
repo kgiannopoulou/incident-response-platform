@@ -91,7 +91,8 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     "Deployments and other changes (config pushes, migrations, feature flags, rollbacks) in a time range, with version, previous version, author, description and status.",
   search_logs:
     "Application log patterns in a time range: messages grouped by fingerprint (numbers and ids masked), with count, first/last time and a baseline count from the equally long window before. isNew = never seen in the baseline. Most frequent first, max 25.",
-  get_service_dependencies: "Which services a service depends on (upstream) and which depend on it (downstream).",
+  get_service_dependencies:
+    "The service's neighbourhood in the dependency map, up to 6 hops each way: upstream services (what it depends on, directly or through others: possible causes) and downstream services (what depends on it: possible impact). Each comes with its path, the kind of dependency, whether every link on the path is hard or one is soft (a fallback exists), its current status and open incidents.",
   list_related_incidents: "Other incidents of the organization that were open during the time range.",
   get_incident_timeline: "This incident's timeline: status changes, escalations, pages, notes from responders.",
   submit_findings:

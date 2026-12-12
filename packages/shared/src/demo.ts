@@ -1,3 +1,4 @@
+import type { DependencyCriticality, DependencyKind } from "./service-graph";
 import type { DeploymentPayload } from "./investigation";
 import type { AlertPayloadInput } from "./schemas";
 
@@ -150,12 +151,18 @@ export const PRODUCTION_INCIDENT: DemoScenario = {
 
 export const DEMO_SPEEDS = [1, 2, 5] as const;
 
-// Service dependencies the scenario assumes (seeded by `npm run db:seed`).
-export const DEMO_DEPENDENCIES: [string, string][] = [
-  ["checkout-api", "postgres-primary"],
-  ["checkout-api", "auth-service"],
-  ["auth-service", "postgres-primary"],
-  ["iot-gateway", "postgres-primary"],
+// Service dependencies the scenario assumes (seeded by `npm run db:seed`):
+// [dependent, depends on, kind, criticality, description].
+export const DEMO_DEPENDENCIES: [string, string, DependencyKind, DependencyCriticality, string][] = [
+  ["storefront-web", "checkout-api", "api", "hard", "Cart and order placement"],
+  ["storefront-web", "auth-service", "auth", "hard", "Sign-in and sessions"],
+  ["checkout-api", "postgres-primary", "database", "hard", "Orders and payments"],
+  ["checkout-api", "auth-service", "auth", "hard", "Validates session tokens"],
+  ["checkout-api", "redis-cache", "cache", "soft", "Cart cache; falls back to Postgres"],
+  ["checkout-api", "payments-provider", "third_party", "hard", "Card payments"],
+  ["auth-service", "postgres-primary", "database", "hard", "Users and sessions"],
+  ["auth-service", "redis-cache", "cache", "soft", "Session cache"],
+  ["iot-gateway", "postgres-primary", "database", "hard", "Sensor readings"],
 ];
 
 // Concrete log entries for one DemoLog, spread evenly before `at`.

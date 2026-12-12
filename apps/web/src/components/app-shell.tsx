@@ -13,6 +13,7 @@ const NAV = [
   { href: "/alerts", label: "Alerts" },
   { href: "/postmortems", label: "Postmortems" },
   { href: "/services", label: "Services" },
+  { href: "/service-map", label: "Service map" },
   { href: "/on-call", label: "On-call" },
   { href: "/escalation-policies", label: "Escalation" },
   { href: "/integrations", label: "Integrations", adminOnly: true },
